@@ -12,6 +12,8 @@ v2.3（CEO 终裁，Miao 授权）：负净值不再单独否决，改"负净值
 
 from __future__ import annotations
 
+from typing import Any
+
 from app.domain.finance import clamp, floating_down_payment_score, monthly_payment, safe_div
 
 STRUCTURE_LABELS = {
@@ -38,7 +40,7 @@ RISK_FLAG_LABELS = {
 }
 
 
-def compute_metrics(d: dict) -> dict:
+def compute_metrics(d: dict[str, Any]) -> dict[str, Any]:
     """F3/F4/F5/F6/F7/F8/F9: 住宅现金流全口径测算."""
     price = d["price"]
     loan_balance = d.get("loan_balance", 0)
@@ -96,7 +98,7 @@ def compute_metrics(d: dict) -> dict:
     }
 
 
-def check_vetoes(d: dict, m: dict, lang: str = "zh") -> list[dict]:
+def check_vetoes(d: dict[str, Any], m: dict[str, Any], lang: str = "zh") -> list[dict[str, Any]]:
     """buyer-box.md 第七节：硬否决项（v2.3：负净值不再单独否决，改风险旗＋补偿条件制）。"""
     vetoes = []
     if d.get("rate_type") != "fixed":
@@ -137,11 +139,11 @@ def check_vetoes(d: dict, m: dict, lang: str = "zh") -> list[dict]:
     return vetoes
 
 
-def score(d: dict, lang: str = "zh") -> dict:
+def score(d: dict[str, Any], lang: str = "zh") -> dict[str, Any]:
     """满分 100 评分，返回 {total, grade, dimensions, vetoes, metrics, checks}."""
     m = compute_metrics(d)
     vetoes = check_vetoes(d, m, lang)
-    dims = []
+    dims: list[dict[str, Any]] = []
 
     # --- 维度1: 现金流 30 分（整套现金流/DSCR/CoC 综合）---
     # Phase 5 第六轮微修复 #7（newbie）：住宅小白不懂"单门"黑话→"整套"；
@@ -272,7 +274,7 @@ def score(d: dict, lang: str = "zh") -> dict:
          "note": f"当前 {dscr:.2f}" if dscr is not None else "未计算"},
         {"label": "租金有 comps 支撑", "ok": d.get("rent_source") != "proforma",
          "note": {"comps_verified": "实测 comps", "estimated": "估算（未核实不进 A 档）",
-                  "proforma": "pro-forma（否决）"}.get(d.get("rent_source"), "")},
+                  "proforma": "pro-forma（否决）"}.get(str(d.get("rent_source") or ""), "")},
         {"label": "净值（负净值挂风险旗，不再单独否决）", "ok": True,
          "note": f"交割净值 ${m['equity']:,.0f}"
                  + ("（负净值入场风险旗：需现金流为正＋DSCR＋储备金＋可行退出同时成立）" if m["equity"] < 0 else "")},
@@ -284,4 +286,4 @@ def score(d: dict, lang: str = "zh") -> dict:
     ]
     return {"total": total, "grade": grade, "dimensions": dims,
             "vetoes": vetoes, "downgrades": [], "metrics": m, "checks": checks,
-            "structure_label": STRUCTURE_LABELS.get(d.get("structure"), "")}
+            "structure_label": STRUCTURE_LABELS.get(str(d.get("structure") or ""), "")}
