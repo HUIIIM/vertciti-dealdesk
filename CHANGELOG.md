@@ -7,6 +7,7 @@
 机构级承销引擎 cre-1.0（第三条赛道 `institutional`）。住宅 / 商业两条赛道与 v1 金标准的计算结果不变。
 
 ### 安全
+- **前端开发依赖 cross-spawn 7.0.6 → 7.1.2**：GHSA-ghv9-86vm-4v8m / GHSA-m6qr-m48x-3xhh / GHSA-w3gc-668g-rf8f（critical，仅 Windows 下生效）让 CI 的 `npm audit --audit-level=high` 在 main 与所有 PR 上失败。只改 `frontend/package-lock.json` 中这一个条目，不动其他依赖。
 - **v1 持久化面访问门（独立评估 #30 SEC-A1）**：`DEALDESK_AUTH=on` 且 `DEALDESK_AUTH_PROTECT_V1=1`
   （生产已设）时，v1 持久化面（项目 / uw 项目 / 对比 / 研究证据 / 摄入待处理与已提取队列）读要求登录、
   增删改要求“分析”及以上，匿名 401。无状态计算面（`/api/score` 等）不在此列、保持公开；
