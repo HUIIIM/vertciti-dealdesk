@@ -10,21 +10,24 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from typing import Any
 
-def _money(x):
+
+def _money(x: float | None) -> str:
     # Phase 5 第六轮微修复 #8（newbie）：负号放 $ 前面（-$4,064），不许 $-4,064
     return "—" if x is None else ("-$" + f"{abs(x):,.0f}" if x < 0 else f"${x:,.0f}")
 
 
-def _pct(x, digits=1):
+def _pct(x: float | None, digits: int = 1) -> str:
     return "—" if x is None else f"{x * 100:.{digits}f}%"
 
 
-def _num(x, digits=2):
+def _num(x: float | None, digits: int = 2) -> str:
     return "—" if x is None else f"{x:.{digits}f}"
 
 
-GRADE_SENTENCE = {
+GRADE_SENTENCE: dict[str, str] = {
     "A": "各项硬指标都在安全区内，这是一笔可以直接推进尽调的交易。",
     "B": "基本面成立，但有明确的失分项——先补短板，再谈推进。",
     "C": "先放进观察名单；等条件变化（降价、条款松动）再拿出来重算。",
@@ -32,7 +35,7 @@ GRADE_SENTENCE = {
     "否决": "触发了一票否决项，按当前结构这笔交易不能做。",
 }
 
-RENT_SOURCE_LABEL = {
+RENT_SOURCE_LABEL: dict[str, str] = {
     "comps_verified": "实测 comps",
     "estimated": "估算（未核实，最高 B 档）",
     "proforma": "pro-forma（卖方自嗨）",
@@ -43,11 +46,11 @@ def _track_cn(track: str) -> str:
     return "住宅" if track == "residential" else "商业"
 
 
-def _struct_label(s: dict) -> str:
-    return s.get("structure_label") or s.get("asset_label") or ""
+def _struct_label(s: dict[str, Any]) -> str:
+    return str(s.get("structure_label") or s.get("asset_label") or "")
 
 
-def lead_paragraphs(p: dict, B, T) -> list:
+def lead_paragraphs(p: dict[str, Any], B: Callable[[Any], str], T: Callable[[Any], str]) -> list[str]:
     """导语：这笔交易是什么 + 关键数字 + 评分定性。"""
     s = p["score"]
     m = s["metrics"]
@@ -79,20 +82,20 @@ def lead_paragraphs(p: dict, B, T) -> list:
     return [p1, p2]
 
 
-def _worst_dimension(s: dict):
-    dims = s.get("dimensions") or []
+def _worst_dimension(s: dict[str, Any]) -> dict[str, Any] | None:
+    dims: list[dict[str, Any]] = s.get("dimensions") or []
     if not dims:
         return None
     return max(dims, key=lambda d: (d.get("weight") or 0) - (d.get("points") or 0))
 
 
-def conclusion_paragraphs(p: dict, B, T) -> list:
+def conclusion_paragraphs(p: dict[str, Any], B: Callable[[Any], str], T: Callable[[Any], str]) -> list[str]:
     """结论： verdict + 丢分在哪 + 下一步 + 诚实提醒。"""
     s = p["score"]
     grade = s["grade"]
     vetoes = s.get("vetoes") or []
     dgs = s.get("downgrades") or []
-    out = []
+    out: list[str] = []
 
     if grade == "否决":
         msgs = "；".join(v["message"] for v in vetoes[:3])
@@ -136,7 +139,7 @@ def conclusion_paragraphs(p: dict, B, T) -> list:
 
     # 诚实提醒：数据来源
     d_in = p.get("input") or {}
-    src_bits = []
+    src_bits: list[str] = []
     rs = d_in.get("rent_source")
     if rs:
         src_bits.append("租金依据：" + RENT_SOURCE_LABEL.get(rs, rs))
