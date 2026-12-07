@@ -15,7 +15,12 @@ concurrency:
 jobs:
   dna:
     # vendored DNA 不能悄悄偏离上游（STANDARDS UI-2，#42）
-    uses: HUIIIM/.github/.github/workflows/dna-drift.yml@34c36533c87a1d3727d564454627d50bdd39f960 # main 2026-11
+    # Pinned twice (#99): the reusable workflow by SHA (832bc4c: has the `ref` input, same blob as main,
+    # reachable from HUIIIM/.github main after the 2026-12-05 rewrite) and the comparison by release tag.
+    # The vendored file is byte-identical to dna-v4.1.2. A DNA upgrade is ONE deliberate PR that
+    # re-copies _brand-dna/ and bumps `ref` together; never float on upstream main.
+    uses: HUIIIM/.github/.github/workflows/dna-drift.yml@832bc4cee47be2c74c4024b08c240709f7c04c7a # main@832bc4c
     with:
       vendored: _brand-dna/dna.css
       flavor: dna.css
+      ref: dna-v4.1.2
