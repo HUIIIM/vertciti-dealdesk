@@ -19,6 +19,8 @@ refi 后能拿出钱）；只有退出完全依赖短期高价抛售且 refi/持
 
 from __future__ import annotations
 
+from typing import Any
+
 from app.domain.finance import clamp, floating_down_payment_score, monthly_payment, safe_div
 
 ASSET_LABELS = {
@@ -85,12 +87,12 @@ RISK_FLAG_LABELS = {
 }
 
 
-def required_dscr_for(d: dict) -> float:
+def required_dscr_for(d: dict[str, Any]) -> float:
     """DSCR 门槛：酒店 1.35（v1.1 专项），其余 1.25。"""
     return 1.35 if d.get("asset_class") == "hotel" else 1.25
 
 
-def compute_metrics(d: dict, with_stress: bool = True) -> dict:
+def compute_metrics(d: dict[str, Any], with_stress: bool = True) -> dict[str, Any]:
     """F3/F5/F8/F12/F13/F14/F15: 商业 NOI 全口径测算（buyer-box-commercial §4/§6，v1.1 专项口径）.
 
     hotel：不设固定空置率，用保守 RevPAR 口径的年总营收；管理费 ≥5% revenue；
@@ -224,7 +226,7 @@ def compute_metrics(d: dict, with_stress: bool = True) -> dict:
     }
 
 
-def check_vetoes(d: dict, m: dict, lang: str = "zh") -> list[dict]:
+def check_vetoes(d: dict[str, Any], m: dict[str, Any], lang: str = "zh") -> list[dict[str, Any]]:
     """buyer-box-commercial.md 第九节：硬否决项（v1.3：负净值改风险旗；抛售退出软化）。"""
     vetoes = []
     asset = d.get("asset_class", "retail_strip")
@@ -328,10 +330,10 @@ def check_vetoes(d: dict, m: dict, lang: str = "zh") -> list[dict]:
     return vetoes
 
 
-def score(d: dict, lang: str = "zh") -> dict:
+def score(d: dict[str, Any], lang: str = "zh") -> dict[str, Any]:
     m = compute_metrics(d)
     vetoes = check_vetoes(d, m, lang)
-    dims = []
+    dims: list[dict[str, Any]] = []
     asset = d.get("asset_class", "retail_strip")
     is_office = asset == "office"
     is_hotel = asset == "hotel"
@@ -514,5 +516,5 @@ def score(d: dict, lang: str = "zh") -> dict:
                        "note": f"当前 {d.get('pre_lease_pct', 0):.0f}%"})
     return {"total": total, "grade": grade, "dimensions": dims,
             "vetoes": vetoes, "downgrades": downgrades, "metrics": m, "checks": checks,
-            "asset_label": ASSET_LABELS.get(d.get("asset_class"), ""),
-            "structure_label": STRUCTURE_LABELS.get(d.get("structure"), "")}
+            "asset_label": ASSET_LABELS.get(str(d.get("asset_class") or ""), ""),
+            "structure_label": STRUCTURE_LABELS.get(str(d.get("structure") or ""), "")}

@@ -9,11 +9,12 @@
 from __future__ import annotations
 
 import copy
+from typing import Any
 
 from app.domain import scoring_commercial as com
 from app.domain import scoring_residential as res
 
-DEFAULT_TIERS = {
+DEFAULT_TIERS: dict[str, Any] = {
     "rate_bps": [100, 200, 300],      # 利率上行 bps（只做上行压力）
     "vacancy_pp": [0, 2, 5, 10],      # 空置上行百分点（含基准 0）
     "rent_pct": [-20, -10, -5, 0],    # 租金下行（只做下行压力）
@@ -21,11 +22,11 @@ DEFAULT_TIERS = {
 }
 
 
-def _fmt_pct(x, digits=1):
+def _fmt_pct(x: float | None, digits: int = 1) -> float | None:
     return None if x is None else round(x * 100, digits)
 
 
-def residential_sensitivity(d: dict, tiers: dict | None = None) -> dict:
+def residential_sensitivity(d: dict[str, Any], tiers: dict[str, Any] | None = None) -> dict[str, Any]:
     # tiers=None → legacy 五档（±对称，供 charts/pdf_report 旧链路，零改动）
     if tiers is None:
         return _residential_legacy(d)
@@ -88,7 +89,7 @@ def residential_sensitivity(d: dict, tiers: dict | None = None) -> dict:
             **(_res_grid2d(base, tiers) or {})}
 
 
-def _res_grid2d(base: dict, tiers: dict) -> dict | None:
+def _res_grid2d(base: dict[str, Any], tiers: dict[str, Any]) -> dict[str, Any] | None:
     """B1-07：住宅 5×5 敏感性矩阵（利率 × 空置率 → 月现金流/现金回报率）。"""
     if tiers.get("grid2d") != ["rate_bps", "vacancy_pp"]:
         return None
@@ -111,7 +112,7 @@ def _res_grid2d(base: dict, tiers: dict) -> dict | None:
                        "cells": cells}}
 
 
-def commercial_sensitivity(d: dict, tiers: dict | None = None) -> dict:
+def commercial_sensitivity(d: dict[str, Any], tiers: dict[str, Any] | None = None) -> dict[str, Any]:
     # tiers=None → legacy 五档（±对称，供 charts/pdf_report 旧链路，零改动）
     if tiers is None:
         return _commercial_legacy(d)
@@ -180,7 +181,7 @@ def commercial_sensitivity(d: dict, tiers: dict | None = None) -> dict:
             "vacancy_table": vacancy_steps, "combo": combo}
 
 
-def _validate_tiers(tiers: dict | None) -> dict | None:
+def _validate_tiers(tiers: dict[str, Any] | None) -> dict[str, Any] | None:
     """P0-2 (2026-10-05): tiers 参数校验，fail-closed。
 
     tiers 为 None → 走 legacy 五档（合法）。
@@ -208,7 +209,7 @@ def _validate_tiers(tiers: dict | None) -> dict | None:
     return tiers
 
 
-def run(track: str, d: dict, tiers: dict | None = None) -> dict:
+def run(track: str, d: dict[str, Any], tiers: dict[str, Any] | None = None) -> dict[str, Any]:
     _validate_tiers(tiers)
     if track == "residential":
         return residential_sensitivity(d, tiers)
@@ -220,7 +221,7 @@ def run(track: str, d: dict, tiers: dict | None = None) -> dict:
 # ---------------------------------------------------------------- legacy 五档
 # 旧链路（charts.prep_sensitivity / pdf_report / report）逐字保留，不许改。
 
-def _residential_legacy(d: dict) -> dict:
+def _residential_legacy(d: dict[str, Any]) -> dict[str, Any]:
     base = copy.deepcopy(d)
     rent_steps, rate_steps = [], []
     for pct in (-10, -5, 0, 5, 10):
@@ -249,7 +250,7 @@ def _residential_legacy(d: dict) -> dict:
             "base": {"cash_flow_monthly": res.compute_metrics(base)["cash_flow_monthly"]}}
 
 
-def _commercial_legacy(d: dict) -> dict:
+def _commercial_legacy(d: dict[str, Any]) -> dict[str, Any]:
     base = copy.deepcopy(d)
     is_hotel = base.get("asset_class") == "hotel"
     rent_key = "hotel_revenue_annual" if is_hotel else "annual_base_rent"

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any, cast
+
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, ConfigDict
 
@@ -20,16 +22,16 @@ router = APIRouter(tags=["underwriting"])
 class _VerdictReq(BaseModel):
     model_config = ConfigDict(extra="ignore")
     track: str = "residential"
-    score: dict = {}
+    score: dict[str, Any] = {}
     confidence: float = 0
-    evidence: dict = {}
+    evidence: dict[str, Any] = {}
     lang: str = "zh"
 
 class _ConfidenceReq(BaseModel):
     model_config = ConfigDict(extra="ignore")
     track: str = "residential"
-    comps: list = []
-    evidence: dict = {}
+    comps: list[dict[str, Any]] = []
+    evidence: dict[str, Any] = {}
     lang: str = "zh"
 
 class _ConditionReq(BaseModel):
@@ -42,14 +44,14 @@ class _ConditionReq(BaseModel):
 
 
 @router.post("/api/sensitivity")
-def run_sensitivity(payload: dict):
+def run_sensitivity(payload: dict[str, Any]) -> dict[str, Any]:
     """档位参数化：payload 可带 tiers{rate_bps, vacancy_pp, rent_pct, combo}；
     不带 tiers 时保持 legacy 五档（旧链路零改动）。
     P0-2 (2026-10-05): tiers 非法（标量/错类型）→ 422 中文，不再 500 透出。"""
     track = payload.get("track")
     data = payload.get("input", payload)
     try:
-        return sensitivity.run(track, data, payload.get("tiers"))
+        return sensitivity.run(cast(str, track), data, payload.get("tiers"))
     except ValueError as e:
         raise HTTPException(422, f"敏感性分析参数错误：{e}")
     except KeyError as e:
@@ -58,17 +60,17 @@ def run_sensitivity(payload: dict):
 
 
 @router.post("/api/verdict")
-def api_verdict(req: _VerdictReq):
+def api_verdict(req: _VerdictReq) -> dict[str, Any]:
     """verdict 三档引擎：住宅 值得买/再看看/别碰；商业 BUY/HOLD/PASS."""
     try:
-        return verdict_mod.verdict(req.track, req.score, req.confidence, req.evidence,
+        return verdict_mod.verdict(req.track, req.score, cast(int, req.confidence), req.evidence,
                                    lang=req.lang)
     except ValueError as e:
         raise HTTPException(400, str(e))
 
 
 @router.post("/api/confidence")
-def api_confidence(req: _ConfidenceReq):
+def api_confidence(req: _ConfidenceReq) -> dict[str, Any]:
     """Confidence Score 0-100（证据质量分，非推荐强度），公式公开."""
     try:
         return conf_mod.compute(req.track, req.comps, req.evidence, lang=req.lang)
@@ -77,7 +79,7 @@ def api_confidence(req: _ConfidenceReq):
 
 
 @router.post("/api/condition/adjust")
-def api_condition_adjust(req: _ConditionReq):
+def api_condition_adjust(req: _ConditionReq) -> dict[str, Any]:
     """Condition Adjustment 五档规则：无依据不做调整."""
     try:
         return condition_adjust.adjust(req.subject_tier, req.comp_tier,
@@ -87,7 +89,7 @@ def api_condition_adjust(req: _ConditionReq):
 
 
 @router.get("/api/uw/template")
-def uw_template():
+def uw_template() -> dict[str, Any]:
     """空白模板（与 Excel 模板同结构）＋模板自带示例。"""
     return {
         "blank": uw_commercial.default_inputs(),
@@ -96,7 +98,7 @@ def uw_template():
 
 
 @router.post("/api/uw/compute")
-def uw_compute(payload: dict):
+def uw_compute(payload: dict[str, Any]) -> dict[str, Any]:
     """实时计算：输入 -> 全链路结果（Rent Roll -> Cash Flow -> Analysis）。"""
     data = payload.get("input", payload)
     try:
@@ -106,7 +108,7 @@ def uw_compute(payload: dict):
 
 
 @router.post("/api/com/sensitivity")
-def com_sensitivity(payload: dict):
+def com_sensitivity(payload: dict[str, Any]) -> dict[str, Any]:
     """商业二维敏感性矩阵（P0-5，对标 ARGUS）。
 
     横轴=退出 cap rate（±100bps，步长 50bps），纵轴=租金增长率
@@ -116,7 +118,7 @@ def com_sensitivity(payload: dict):
     """
     import copy
 
-    def _f(x, default=0.0) -> float:
+    def _f(x: Any, default: float = 0.0) -> float:
         try:
             v = float(x)
         except (TypeError, ValueError):
@@ -180,7 +182,7 @@ def com_sensitivity(payload: dict):
 # ---------------- 商业核保增补（接 compute_all，零逻辑改动） ----------------
 
 @router.post("/api/uw/compute-plus")
-def uw_compute_plus(payload: dict):
+def uw_compute_plus(payload: dict[str, Any]) -> dict[str, Any]:
     """compute_all() ＋ 增补：Debt Yield / DSCR 双轨 / NOI 银行调整桥 /
     LTV 双算 / 压力测试 / rent roll 摘要 / P0 缺口."""
     data = payload.get("input", payload)

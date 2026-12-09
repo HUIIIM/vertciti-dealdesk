@@ -17,6 +17,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 RES_TIERS = ("值得买", "再看看", "别碰")
 COM_TIERS = ("BUY", "HOLD", "PASS")
 
@@ -61,7 +63,7 @@ def _usage(track: str, lang: str) -> str:
     return RES_USAGE if track == "residential" else COM_USAGE
 
 
-def _tiers(track: str):
+def _tiers(track: str) -> tuple[str, ...]:
     if track == "residential":
         return RES_TIERS
     if track == "commercial":
@@ -69,20 +71,20 @@ def _tiers(track: str):
     raise ValueError(f"unknown track: {track}")
 
 
-def _downgrade(tier: str, tiers) -> str:
+def _downgrade(tier: str, tiers: tuple[str, ...]) -> str:
     """保守降一档：值得买→再看看→别碰；BUY→HOLD→PASS."""
     i = tiers.index(tier)
     return tiers[min(i + 1, len(tiers) - 1)]
 
 
-def _cap(tier: str, max_tier: str, tiers) -> str:
+def _cap(tier: str, max_tier: str, tiers: tuple[str, ...]) -> str:
     """上限封顶：结论不能比 max_tier 更乐观."""
     if tiers.index(tier) < tiers.index(max_tier):
         return max_tier
     return tier
 
 
-def _price_arb_reason(ev: dict, ask: float, vhi: float, lang: str = "zh") -> str:
+def _price_arb_reason(ev: dict[str, Any], ask: float, vhi: float, lang: str = "zh") -> str:
     """价格仲裁理由文案（Phase 5 第三轮 item 7/R4：术语统一）.
 
     单点估值（value_lo == value_hi）时只说"单点"，不许说"估值区间上界".
@@ -97,7 +99,7 @@ def _price_arb_reason(ev: dict, ask: float, vhi: float, lang: str = "zh") -> str
     return f"价格仲裁：要价 ${ask:,.0f} 高于估值区间上界 ${vhi:,.0f}"
 
 
-def _base_from_score(track: str, score: dict, lang: str = "zh") -> tuple[str, list[str]]:
+def _base_from_score(track: str, score: dict[str, Any], lang: str = "zh") -> tuple[str, list[str]]:
     """score(grade/total/vetoes) → 基础档位.
 
     一票否决（vetoes 非空）→ 最保守档；否则按 total 分数映射
@@ -131,7 +133,7 @@ def _base_from_score(track: str, score: dict, lang: str = "zh") -> tuple[str, li
     return tiers[-1], reasons
 
 
-def _one_liner_res(score: dict, verdict: str, lang: str = "zh") -> str:
+def _one_liner_res(score: dict[str, Any], verdict: str, lang: str = "zh") -> str:
     """住宅一句话原因模板（spec §7 文案）。"""
     m = (score or {}).get("metrics") or {}
     cf = m.get("cash_flow_monthly")
@@ -164,8 +166,8 @@ def _one_liner_res(score: dict, verdict: str, lang: str = "zh") -> str:
             if lang == "en" else "数据或条件有缺口，先补齐再谈出价")
 
 
-def _one_liner_com(score: dict, verdict: str, reasons: list[str],
-                   evidence: dict | None = None, lang: str = "zh") -> str:
+def _one_liner_com(score: dict[str, Any], verdict: str, reasons: list[str],
+                   evidence: dict[str, Any] | None = None, lang: str = "zh") -> str:
     """商业一句话原因：风险—缓释对子（专家规范 §3.2）.
 
     P0-4：DSCR 数字必须与 KPI 卡（compute-plus trailing DSCR）为同一个数；
@@ -211,7 +213,7 @@ def _one_liner_com(score: dict, verdict: str, reasons: list[str],
             if lang == "en" else "有看点但有条件，先补缺口再谈出价")
 
 
-def residential_verdict(score: dict, confidence: int, evidence: dict | None = None, lang: str = "zh") -> dict:
+def residential_verdict(score: dict[str, Any], confidence: int, evidence: dict[str, Any] | None = None, lang: str = "zh") -> dict[str, Any]:
     ev = evidence or {}
     base, reasons = _base_from_score("residential", score, lang)
     tier = base
@@ -281,7 +283,7 @@ def residential_verdict(score: dict, confidence: int, evidence: dict | None = No
     }
 
 
-def commercial_verdict(score: dict, confidence: int, evidence: dict | None = None, lang: str = "zh") -> dict:
+def commercial_verdict(score: dict[str, Any], confidence: int, evidence: dict[str, Any] | None = None, lang: str = "zh") -> dict[str, Any]:
     ev = evidence or {}
     base, reasons = _base_from_score("commercial", score, lang)
     tier = base
@@ -347,8 +349,8 @@ def commercial_verdict(score: dict, confidence: int, evidence: dict | None = Non
     }
 
 
-def verdict(track: str, score: dict, confidence: int, evidence: dict | None = None,
-            lang: str = "zh") -> dict:
+def verdict(track: str, score: dict[str, Any], confidence: int, evidence: dict[str, Any] | None = None,
+            lang: str = "zh") -> dict[str, Any]:
     """统一入口."""
     if track == "residential":
         return residential_verdict(score, confidence, evidence, lang)
