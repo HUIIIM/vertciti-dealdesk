@@ -22,6 +22,7 @@ New fields beyond the template (all clearly marked NEW):
 from __future__ import annotations
 
 import math
+from typing import Any, cast
 
 # ---------------------------------------------------------------- 单位口径铁律
 # 商业核保数据标准 v1.0 §1.1（CEO 2026-10-05 终裁①）：
@@ -36,7 +37,7 @@ import math
 #   app.finance.monthly_payment/finance.remaining_balance 统一为百分制 [PCT]
 #   （此前本模块两函数用小数制，埋雷已除）；调用处做 [DEC]→[PCT] 边界换算。
 
-def _f(x, default=0.0) -> float:
+def _f(x: Any, default: float = 0.0) -> float:
     try:
         v = float(x)
     except (TypeError, ValueError):
@@ -46,7 +47,7 @@ def _f(x, default=0.0) -> float:
     return v
 
 
-def normalize_pct(x) -> float:
+def normalize_pct(x: Any) -> float:
     """[PCT] → [DEC] 边界归一化：百分制输入 ÷100 转小数。
 
     输入层唯一允许的归一化点；业务公式里禁止散落 /100（LINT-01）。
@@ -69,19 +70,19 @@ TIER_A = ("vacancy_pct", "down_pct", "rate", "amort_years", "market_cap_rate",
           "lease_start", "lease_end", "expense_structure")        # 缺失 → 模块 N/A＋verdict 降级
 
 
-def _div(a, b) -> float | None:
+def _div(a: Any, b: Any) -> float | None:
     # 零分母处理（2026-10-10 已定）：零分母 → None（N/A 链），禁止 0.0 冒充
     # —— 0.00/0% 会被误读为"真实算出的零"（如 IRR 0% 误读为保本）。
     # 调用方一律做 None 守卫（算术链断开处见 projected_resale / sale_price），
     # 前端 None → "—"（fmtVal），绝不渲染 0.00/0%。
-    b = _f(b)
-    if b == 0:
+    bv = _f(b)
+    if bv == 0:
         return None
-    return _f(a) / b
+    return _f(a) / bv
 
 
 # ---------------------------------------------------------------- Rent Roll
-def compute_rent_roll(tenants: list[dict], vacant_sf: float = 0.0) -> dict:
+def compute_rent_roll(tenants: list[dict[str, Any]] | None, vacant_sf: float = 0.0) -> dict[str, Any]:
     rows = []
     for t in tenants or []:
         if not isinstance(t, dict):
@@ -146,9 +147,9 @@ EXPENSE_KEYS = [
 ]
 
 
-def compute_scenario(inp: dict, base_rents: float, net_sf: float,
+def compute_scenario(inp: dict[str, Any] | None, base_rents: float, net_sf: float,
                      purchase_price: float, auto_cam: float = 0.0,
-                     auto_parking: float = 0.0) -> dict:
+                     auto_parking: float = 0.0) -> dict[str, Any]:
     """One Cash Flow column (Historical or Pro Forma)."""
     inp = inp or {}
     # 模板血缘：T/U 列求和应流入此处；两实例均手填。空=自动取租户表明细，手填=覆盖。
@@ -245,7 +246,7 @@ def remaining_balance(loan: float, annual_rate_pct: float, amort_years: float,
     return _rbm(_f(loan), _f(annual_rate_pct), _f(amort_years), after_years)
 
 
-def compute_analysis(a: dict, hist: dict, pro: dict) -> dict:
+def compute_analysis(a: dict[str, Any] | None, hist: dict[str, Any], pro: dict[str, Any]) -> dict[str, Any]:
     a = a or {}
     purchase = _f(a.get("purchase_price"))
     repairs = _f(a.get("building_repairs"))
@@ -286,12 +287,12 @@ def compute_analysis(a: dict, hist: dict, pro: dict) -> dict:
     exit_fee_pct = EXIT_FEE_PCT / 100.0  # [DEC] 模板固定 4%（2026-10-01 Miao 决定锁定，不开放调节）
     exit_fees = None if projected_resale is None else projected_resale * exit_fee_pct  # =F17*0.04
     net_gains = (None if projected_resale is None
-                 else projected_resale - (purchase + acquisition_fees + exit_fees))
+                 else projected_resale - (purchase + acquisition_fees + cast(float, exit_fees)))
     roi = None if net_gains is None else _div(net_gains, net_liquidity)  # =F20/C21
 
     abatements = _f(a.get("abatements"))                  # NEW (template blank)
 
-    def coc(noi_v: float, other_income: float) -> dict:
+    def coc(noi_v: float, other_income: float) -> dict[str, Any]:
         net_cf = noi_v - abatements - annual_debt
         return {
             "noi": noi_v,
@@ -358,9 +359,9 @@ def compute_analysis(a: dict, hist: dict, pro: dict) -> dict:
     }
 
 
-def compute_exit(a: dict, pro: dict, loan_bal: float, rate_pct: float,
+def compute_exit(a: dict[str, Any], pro: dict[str, Any], loan_bal: float, rate_pct: float,
                  amort_type: str, amort_years: float, annual_debt: float,
-                 net_liquidity: float, purchase: float) -> dict:
+                 net_liquidity: float, purchase: float) -> dict[str, Any]:
     """Hold-period exit: sale proceeds, IRR, equity multiple. NEW.
 
     输入层 [PCT]：a["noi_growth"] / a["exit_cap_rate"] / a["market_cap_rate"] 均为
@@ -461,7 +462,7 @@ def _irr(flows: list[float], lo: float = -0.99, hi: float = 10.0,
 
 
 # ---------------------------------------------------------------- top-level
-def default_inputs() -> dict:
+def default_inputs() -> dict[str, Any]:
     """Blank project shaped exactly like the template."""
     return {
         "property": {
@@ -502,7 +503,7 @@ def default_inputs() -> dict:
     }
 
 
-def example_39_main() -> dict:
+def example_39_main() -> dict[str, Any]:
     """The template's own worked example: 39-09 Main St, Flushing NY."""
     d = default_inputs()
     d["property"].update({
@@ -533,7 +534,7 @@ def example_39_main() -> dict:
     return d
 
 
-def compute_all(data: dict) -> dict:
+def compute_all(data: dict[str, Any]) -> dict[str, Any]:
     data = data or {}
     prop = data.get("property", {}) or {}
     net_sf = _f(prop.get("net_rentable_sf"))
