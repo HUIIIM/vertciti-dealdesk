@@ -1,9 +1,9 @@
-"""台账第 53/54 项：intake 段位计时日志（providers.run_chain）。
+"""intake 段位计时日志（providers.run_chain）。
 
 冒烟首呼超时无段位日志、归因不可得 —— run_chain 须逐 provider 计时，
 结束时落一行结构化日志 intake_timing（含逐段 ms 与总 ms），且结果 dict
 与 provider_results 同步带 elapsed_ms 可回读对平。
-第 54 项：url 模式前置抓取段（fetch_page＋提取地址）以 url_fetch 段并入
+台账第 54 项：url 模式前置抓取段（fetch_page＋提取地址）以 url_fetch 段并入
 同一行；抓取失败/无地址两路不进链时也须恰落一行，结果 dict 带 timings。
 """
 import logging
@@ -70,7 +70,7 @@ def test_intake_timing_slow_call_segments_and_total(caplog):
         _Slow("公开网页", 0.03, [_field("baths", 2, "公开网页")]),
         _Slow("Census", 0.0),
     ]
-    with caplog.at_level(logging.INFO, logger="app.services.providers"):
+    with caplog.at_level(logging.INFO, logger="dealdesk.providers"):
         chain = pv.run_chain("123 Main St, Tampa, FL 33602",
                              providers=providers, use_cache=False)
     assert chain["ok"] is True
@@ -106,7 +106,7 @@ def test_intake_timing_slow_call_segments_and_total(caplog):
 
 def test_intake_timing_all_fail_still_logs(caplog):
     """全挂路径同样落一行（ok=false），超时/失败事件可归因。"""
-    with caplog.at_level(logging.INFO, logger="app.services.providers"):
+    with caplog.at_level(logging.INFO, logger="dealdesk.providers"):
         chain = pv.run_chain("nowhere", providers=[_Slow("Census", 0.02)],
                              use_cache=False)
     assert chain["ok"] is False
@@ -115,6 +115,42 @@ def test_intake_timing_all_fail_still_logs(caplog):
     assert "ok=false" in lines[0]
     assert _seg_ms(lines[0], "census") >= 10
     assert chain["timings"]["providers"][0]["provider"] == "Census"
+
+
+def test_intake_timing_reaches_dealdesk_logger_under_prod_config():
+    """生产回归（台账第 53 项部署后补验）：configure_logging() 只配置
+    dealdesk logger（handler＋INFO、propagate=False），根 logger 保持默认
+    WARNING。此配置下 intake_timing 行必须经 dealdesk.* 命名空间到达该
+    handler——旧 __name__ logger（app.services.providers）下 INFO 行被根
+    级别静默丢弃、生产段位归因失效，本用例在旧实现下必挂。"""
+    import io
+
+    from app.core.observability import configure_logging
+
+    dealdesk_log = logging.getLogger("dealdesk")
+    saved_handlers, saved_level = dealdesk_log.handlers[:], dealdesk_log.level
+    saved_propagate = dealdesk_log.propagate
+    stream = io.StringIO()
+    try:
+        dealdesk_log.handlers = [h for h in saved_handlers
+                                 if h.__class__.__name__ != "StreamHandler"]
+        configure_logging()  # 幂等：已有 JsonFormatter handler 时不重复挂
+        for h in dealdesk_log.handlers:
+            if isinstance(h, logging.StreamHandler):
+                h.setStream(stream)
+        chain = pv.run_chain("123 Main St, Tampa, FL 33602",
+                             providers=[_Slow("TopHap MCP", 0.02,
+                                              [_field("beds", 3)])],
+                             use_cache=False)
+    finally:
+        dealdesk_log.handlers, dealdesk_log.level = saved_handlers, saved_level
+        dealdesk_log.propagate = saved_propagate
+    assert chain["ok"] is True
+    out = stream.getvalue()
+    assert "intake_timing total_ms=" in out, f"生产配置下计时行未达 dealdesk handler：{out!r}"
+    assert "tophap_mcp_ms=" in out
+    assert pv.logger.name == "dealdesk.providers"
+    assert pv.logger.parent is dealdesk_log
 
 
 def test_timing_slug_mapping():
@@ -133,7 +169,7 @@ def test_timing_slug_mapping():
 def test_run_chain_pre_timings_merged_into_line_and_total(caplog):
     """pre_timings 并入同一行：url_fetch 段逐字对平、total 含前置耗时。"""
     pre = [{"provider": "url_fetch", "elapsed_ms": 200}]
-    with caplog.at_level(logging.INFO, logger="app.services.providers"):
+    with caplog.at_level(logging.INFO, logger="dealdesk.providers"):
         chain = pv.run_chain(
             "123 Main St, Tampa, FL 33602",
             providers=[_Slow("Census", 0.0, [_field("state", "FL")])],
@@ -170,7 +206,7 @@ def test_url_timing_slow_fetch_segments_and_total(caplog, monkeypatch):
             use_cache=False, **kwargs)
 
     monkeypatch.setattr(pv, "run_chain", chain_with_slow_provider)
-    with caplog.at_level(logging.INFO, logger="app.services.providers"):
+    with caplog.at_level(logging.INFO, logger="dealdesk.providers"):
         d = rp.run_url_pipeline("https://example-listing.com/123-main")
     assert d["mode"] == "url"
     assert d["address"].startswith("123 Main St")
@@ -199,7 +235,7 @@ def test_url_timing_fetch_fail_still_logs(caplog, monkeypatch):
         return {"ok": False, "note": "抓取失败（测试）"}
 
     monkeypatch.setattr(rp, "fetch_page", slow_fail_fetch)
-    with caplog.at_level(logging.INFO, logger="app.services.providers"):
+    with caplog.at_level(logging.INFO, logger="dealdesk.providers"):
         d = rp.run_url_pipeline("https://example-listing.com/x")
     assert d["error"] == "抓取失败（测试）"
     lines = _timing_lines(caplog)
@@ -220,7 +256,7 @@ def test_url_timing_no_address_still_logs(caplog, monkeypatch):
                 "html": "", "final_url": url, "note": ""}
 
     monkeypatch.setattr(rp, "fetch_page", slow_fetch_no_addr)
-    with caplog.at_level(logging.INFO, logger="app.services.providers"):
+    with caplog.at_level(logging.INFO, logger="dealdesk.providers"):
         d = rp.run_url_pipeline("https://example-listing.com/y")
     assert d["address"] == ""
     assert d["manual_needed"]

@@ -34,8 +34,15 @@ import os
 import re
 import time
 from datetime import datetime
+from zoneinfo import ZoneInfo
 
-logger = logging.getLogger(__name__)
+# 日志名必须落在 dealdesk.* 命名空间：生产 configure_logging() 只给
+# dealdesk logger 挂 handler 并设 INFO 级别，__name__（app.services.providers）
+# 不在其下、INFO 行被根 logger 默认 WARNING 级别静默丢弃——2026-11-13 生产
+# 部署后补验实证 intake_timing 行在生产不可得（台账第 53 项改点）。
+logger = logging.getLogger("dealdesk.providers")
+
+from typing import Any, Protocol
 
 import httpx  # noqa: F401  （测试替身的历史 patch 点；GET 已改走 http_capped）
 
@@ -48,6 +55,12 @@ from app.services import http_capped
 RENTCAST_URL = "https://api.rentcast.io/v1/properties"
 RENTCAST_TIMEOUT = 20
 RENTCAST_SOURCE = "RentCast"
+# 月度预算帽：免费档 50 次/月，超额按量计费且账户绑卡——帽是硬性"零花费"保证。
+# 窗口 = America/New_York 自然月；默认 45（留 5 次余量），env RENTCAST_MONTHLY_CAP 覆盖。
+# 计数持久化在地址缓存同库同表（cache.usage_count/usage_reserve，键 usage:rentcast:YYYY-MM），
+# 跨进程/跨实例共享；每次真正发出的 HTTP 请求（成败都算）在发出前原子预占 +1。
+RENTCAST_MONTHLY_CAP_DEFAULT = 45
+_RENTCAST_TZ = ZoneInfo("America/New_York")
 
 # RentCast 新增字段的中文标签（懒注册进 research_pipeline.FIELD_LABELS）
 RENTCAST_FIELD_LABELS = {
@@ -90,21 +103,55 @@ def rentcast_api_key() -> str:
     return os.environ.get("RENTCAST_API_KEY", "").strip()
 
 
+def rentcast_monthly_cap() -> int:
+    """月度预算帽（次）：env RENTCAST_MONTHLY_CAP（非负整数）覆盖，非法回落默认 45。"""
+    raw = os.environ.get("RENTCAST_MONTHLY_CAP", "").strip()
+    try:
+        v = int(raw)
+    except ValueError:
+        return RENTCAST_MONTHLY_CAP_DEFAULT
+    return v if v >= 0 else RENTCAST_MONTHLY_CAP_DEFAULT
+
+
+def _rentcast_now() -> datetime:
+    """纽约时间当前时刻（测试替换点）。"""
+    return datetime.now(_RENTCAST_TZ)
+
+
+def rentcast_usage_key(now: datetime | None = None) -> str:
+    """本月计数键：rentcast:YYYY-MM（America/New_York 自然月）。"""
+    t = (now or _rentcast_now()).astimezone(_RENTCAST_TZ)
+    return f"rentcast:{t:%Y-%m}"
+
+
+def rentcast_budget_block() -> str:
+    """预算帽检查：可发请求返回空串，否则返回中文原因（计数不可读时 fail-closed）。"""
+    cap = rentcast_monthly_cap()
+    try:
+        used = _cache.usage_count(rentcast_usage_key())
+    except Exception as e:  # noqa: BLE001
+        return f"RentCast 月度预算计数不可读（{str(e)[:80]}），为防超额计费已跳过"
+    if used >= cap:
+        return f"RentCast 月度预算帽已达（{cap}/月）"
+    return ""
+
+
 def _now_str() -> str:
     return datetime.now().strftime("%Y-%m-%d %H:%M")
 
 
-def _field_labels() -> dict:
+def _field_labels() -> dict[str, str]:
     global _labels_registered
     from app.services import research_pipeline as rp
     if not _labels_registered:
         for _k, _v in RENTCAST_FIELD_LABELS.items():
             rp.FIELD_LABELS.setdefault(_k, _v)
         _labels_registered = True
-    return rp.FIELD_LABELS
+    labels: dict[str, str] = rp.FIELD_LABELS
+    return labels
 
 
-def _num(x):
+def _num(x: object) -> float | None:
     try:
         if x is None or x == "":
             return None
@@ -113,12 +160,13 @@ def _num(x):
         return None
 
 
-def _money(v) -> str | None:
+def _money(v: object) -> str | None:
     n = _num(v)
     return f"${n:,.0f}" if n is not None else None
 
 
-def _log_provider(log: list, step: str, status: str, note: str = ""):
+def _log_provider(log: list[dict[str, str]], step: str, status: str,
+                  note: str = "") -> None:
     log.append({"step": step, "status": status, "note": note, "at": _now_str()})
 
 
@@ -134,14 +182,27 @@ class BaseProvider:
         """(是否可用, 不可用时的中文原因)。"""
         return True, ""
 
-    def enrich(self, address: str, log: list) -> dict:
+    def enrich(self, address: str, log: list[dict[str, str]]) -> dict[str, Any]:
         """-> {"ok", "fields", "provider", "note"}；可抛异常（链会接住）。"""
         raise NotImplementedError
 
 
+class _ProviderLike(Protocol):
+    """run_chain 可注入的 provider 鸭子类型（测试替身不继承 BaseProvider）。"""
+
+    name: str
+
+    def available(self) -> tuple[bool, str]:
+        ...
+
+    def enrich(self, address: str,
+               log: list[dict[str, str]]) -> dict[str, Any]:
+        ...
+
+
 # ---------------- TopHap ----------------
 
-def _tophap_summary_field(th: dict) -> dict:
+def _tophap_summary_field(th: dict[str, Any]) -> dict[str, Any]:
     """TopHap 状态标记字段（沿用旧 pipeline 的 tophap_enrich_status，前端/测试识别用）。"""
     return {"key": "tophap_enrich_status", "label": "TopHap 数据源状态",
             "value": th.get("tool_used") or "tophap", "display": th.get("note", ""),
@@ -168,7 +229,8 @@ class TophapProvider(BaseProvider):
             return False, "TopHap token 已过期（需重跑授权脚本完成一次 OAuth 授权）"
         return True, ""
 
-    def enrich(self, address: str, log: list) -> dict:
+    def enrich(self, address: str,
+               log: list[dict[str, str]]) -> dict[str, Any]:
         from app.services import tophap
         try:
             res = tophap.enrich_address(address, log)
@@ -177,7 +239,7 @@ class TophapProvider(BaseProvider):
                           f"enrich 内部异常（已跳过）: {str(e)[:120]}")
             return {"ok": False, "fields": [], "provider": self.name,
                     "note": "TopHap enrich 内部异常，已跳过"}
-        out = {"ok": bool(res.get("ok")),
+        out: dict[str, Any] = {"ok": bool(res.get("ok")),
                "fields": list(res.get("fields") or []),
                "provider": self.name,
                "note": res.get("note", "")}
@@ -187,7 +249,7 @@ class TophapProvider(BaseProvider):
 
 # ---------------- RentCast ----------------
 
-def _map_rentcast(rec: dict) -> list[dict]:
+def _map_rentcast(rec: dict[str, Any]) -> list[dict[str, Any]]:
     """RentCast property record → DealDesk 字段（防御式：缺字段跳过）。
 
     结构依据 https://developers.rentcast.io/reference/property-data-schema：
@@ -199,9 +261,10 @@ def _map_rentcast(rec: dict) -> list[dict]:
     if not isinstance(rec, dict):
         return []
     labels = _field_labels()
-    out = []
+    out: list[dict[str, Any]] = []
 
-    def add(key, value, display=None, confidence="高", note=""):
+    def add(key: str, value: Any, display: str | None = None,
+            confidence: str = "高", note: str = "") -> None:
         if value is None or value == "" or value == []:
             return
         out.append({"key": key, "label": labels.get(key, key),
@@ -211,7 +274,7 @@ def _map_rentcast(rec: dict) -> list[dict]:
                     "seller_claimed": False, "claim_label": "",
                     "note": note, "status": "filled"})
 
-    def get(*names, d=rec):
+    def get(*names: str, d: dict[str, Any] = rec) -> Any:
         for n in names:
             v = d.get(n) if isinstance(d, dict) else None
             if v not in (None, ""):
@@ -221,7 +284,8 @@ def _map_rentcast(rec: dict) -> list[dict]:
     ptype = get("propertyType")
     if ptype:
         add("property_type_detail", str(ptype), note="RentCast 物业类型（county 公共记录）")
-    feats = rec.get("features") if isinstance(rec.get("features"), dict) else {}
+    _feats = rec.get("features")
+    feats: dict[str, Any] = _feats if isinstance(_feats, dict) else {}
     uc = _num(feats.get("unitCount"))
     if uc is not None:
         add("building_units", int(uc), note="RentCast 单元数（公共记录）")
@@ -252,11 +316,13 @@ def _map_rentcast(rec: dict) -> list[dict]:
     zoning = get("zoning")
     if zoning:
         add("zoning", str(zoning), note="RentCast 用途分区（公共记录）")
-    owner = rec.get("owner") if isinstance(rec.get("owner"), dict) else {}
+    _owner = rec.get("owner")
+    owner: dict[str, Any] = _owner if isinstance(_owner, dict) else {}
     names = owner.get("names")
     if isinstance(names, list) and names and names[0]:
         add("owner_name", str(names[0]), note="RentCast 业主记录（公共记录）")
-    hoa = rec.get("hoa") if isinstance(rec.get("hoa"), dict) else {}
+    _hoa = rec.get("hoa")
+    hoa: dict[str, Any] = _hoa if isinstance(_hoa, dict) else {}
     hoa_fee = _num(hoa.get("fee"))
     if hoa_fee is not None:
         add("hoa_monthly", hoa_fee, f"${hoa_fee:,.0f}/月",
@@ -288,7 +354,7 @@ def _map_rentcast(rec: dict) -> list[dict]:
                 note="RentCast 上次成交日期")
     hist = rec.get("history")
     if isinstance(hist, dict) and hist:
-        rows = []
+        rows: list[dict[str, Any]] = []
         for dstr in sorted(hist.keys(), reverse=True):
             h = hist[dstr]
             if not isinstance(h, dict):
@@ -313,6 +379,7 @@ class RentcastProvider(BaseProvider):
     """RentCast API：物业公共记录（第二优先级）。key 走 RENTCAST_API_KEY。
 
     无 key 时 available() 返回 False，链跳过并记日志，不报错。
+    本月已发请求数达预算帽（rentcast_monthly_cap）时同样不可用，链照常降级。
     """
 
     name = "RentCast"
@@ -321,14 +388,31 @@ class RentcastProvider(BaseProvider):
     def available(self) -> tuple[bool, str]:
         if not rentcast_api_key():
             return False, "RentCast 未配置（RENTCAST_API_KEY 未设置，已跳过）"
+        block = rentcast_budget_block()
+        if block:
+            return False, block
         return True, ""
 
-    def enrich(self, address: str, log: list) -> dict:
+    def enrich(self, address: str,
+               log: list[dict[str, str]]) -> dict[str, Any]:
         key = rentcast_api_key()
         address = (address or "").strip()
         if not address:
             return {"ok": False, "fields": [], "provider": self.name,
                     "note": "地址为空"}
+        # 预算帽：发请求前原子预占一次（+1 在发出前落库：发出后进程崩溃也不漏计；
+        # 已达帽或计数写不进去就不发——硬性零花费保证，宁可多计不可少计）
+        cap = rentcast_monthly_cap()
+        try:
+            reserved = _cache.usage_reserve(rentcast_usage_key(), cap)
+        except Exception as e:  # noqa: BLE001
+            note = f"RentCast 月度预算计数写入失败（{str(e)[:80]}），为防超额计费未发请求"
+            _log_provider(log, self.name, "skipped", note)
+            return {"ok": False, "fields": [], "provider": self.name, "note": note}
+        if reserved is None:
+            note = f"RentCast 月度预算帽已达（{cap}/月）"
+            _log_provider(log, self.name, "skipped", note)
+            return {"ok": False, "fields": [], "provider": self.name, "note": note}
         try:
             r = http_capped.get_json_capped(
                 RENTCAST_URL,
@@ -379,7 +463,8 @@ class WebProvider(BaseProvider):
     name = "公开网页"
     priority = 2
 
-    def enrich(self, address: str, log: list) -> dict:
+    def enrich(self, address: str,
+               log: list[dict[str, str]]) -> dict[str, Any]:
         from app.services import research_pipeline as rp
         res = rp.run_web_collection(address, log)
         fields = res.get("fields") or []
@@ -398,7 +483,8 @@ class CensusProvider(BaseProvider):
     name = "Census"
     priority = 3
 
-    def enrich(self, address: str, log: list) -> dict:
+    def enrich(self, address: str,
+               log: list[dict[str, str]]) -> dict[str, Any]:
         try:
             g = geocode.geocode_state(address)
         except Exception as e:  # noqa: BLE001
@@ -424,7 +510,7 @@ class CensusProvider(BaseProvider):
 
 PROVIDER_ORDER = (TophapProvider, RentcastProvider, WebProvider, CensusProvider)
 
-# intake 段位计时（台账第 53 项）：冒烟首呼 60s 超时无段位日志、归因不可得，
+# intake 段位计时：冒烟首呼 60s 超时无段位日志、归因不可得，
 # 故 run_chain 逐 provider 计时（available＋enrich 全段），结束时落一行
 # 结构化日志 intake_timing（含逐段 ms 与总 ms），超时事件可直接段位归因。
 _TIMING_SLUGS = {"TopHap MCP": "tophap_mcp", "RentCast": "rentcast",
@@ -440,7 +526,7 @@ def _timing_slug(name: str, idx: int) -> str:
     return slug or f"provider_{idx}"
 
 
-def emit_intake_timing(timings: list[dict], total_ms: int, *,
+def emit_intake_timing(timings: list[dict[str, Any]], total_ms: int, *,
                        ok: bool, cache_hit: bool = False) -> None:
     """落一行结构化段位计时日志：intake_timing total_ms=.. <段>_ms=.. ..。
 
@@ -457,10 +543,10 @@ def emit_intake_timing(timings: list[dict], total_ms: int, *,
 _emit_intake_timing = emit_intake_timing
 
 
-def run_chain(address: str, log: list | None = None,
-              providers: list | None = None,
+def run_chain(address: str, log: list[dict[str, str]] | None = None,
+              providers: list[_ProviderLike] | None = None,
               use_cache: bool = True,
-              pre_timings: list | None = None) -> dict:
+              pre_timings: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     """多数据源 fallback 链。
 
     按 TopHap → RentCast → 公开网页 → Census 顺序尝试：
@@ -487,7 +573,7 @@ def run_chain(address: str, log: list | None = None,
     """
     log = log if log is not None else []
     chain_t0 = time.perf_counter()
-    timings: list[dict] = list(pre_timings or [])
+    timings: list[dict[str, Any]] = list(pre_timings or [])
     pre_ms = sum(t.get("elapsed_ms") or 0 for t in timings)
 
     def _total_ms() -> int:
@@ -498,7 +584,7 @@ def run_chain(address: str, log: list | None = None,
 
     if cache_enabled and cached is not None and not cached["stale"]:
         # 命中未过期缓存：直接返回，不调任何 provider
-        data = cached["data"]
+        data: dict[str, Any] = cached["data"]
         age_h = (time.time() - cached["fetched_at"]) / 3600
         data["cached"] = True
         data.pop("stale", None)
@@ -511,8 +597,8 @@ def run_chain(address: str, log: list | None = None,
 
     if providers is None:
         providers = [c() for c in PROVIDER_ORDER]
-    merged: dict[str, dict] = {}
-    results: list[dict] = []
+    merged: dict[str, dict[str, Any]] = {}
+    results: list[dict[str, Any]] = []
     primary: str | None = None
 
     for p in providers:
@@ -581,7 +667,8 @@ def run_chain(address: str, log: list | None = None,
                 "provider_results": results, "diagnostics": diag, "log": log,
                 "cached": False,
                 "timings": {"total_ms": total_ms, "providers": timings}}
-    result = {"ok": True, "fields": fields, "primary_provider": primary,
+    result: dict[str, Any] = {"ok": True, "fields": fields,
+              "primary_provider": primary,
               "provider_results": results, "diagnostics": "", "log": log,
               "cached": False,
               "timings": {"total_ms": _total_ms(), "providers": timings}}
@@ -608,7 +695,7 @@ if __name__ == "__main__":
     import sys
 
     addr = sys.argv[1] if len(sys.argv) > 1 else "450 West 44th Street, New York, NY 10036"
-    _log: list = []
+    _log: list[dict[str, str]] = []
     _t0 = time.time()
     _res = run_chain(addr, _log)
     print(json.dumps({
