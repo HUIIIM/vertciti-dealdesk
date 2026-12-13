@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from typing import Any
 
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import HTMLResponse
@@ -18,8 +19,8 @@ router = APIRouter(tags=["market"])
 
 class _WbValuateReq(BaseModel):
     model_config = ConfigDict(extra="ignore")
-    property: dict = {}
-    comps: list = []
+    property: dict[str, Any] = {}
+    comps: list[dict[str, Any]] = []
     income_noi_annual: float | None = None
     income_cap_rate_pct: float | None = None
     comp_weight: float = 0.5
@@ -28,11 +29,11 @@ class _WbForecastReq(BaseModel):
     model_config = ConfigDict(extra="ignore")
     base_value: float = 0
     years: int = 3
-    scenarios: list = []
+    scenarios: list[dict[str, Any]] = []
 
 class _WbSeriesReq(BaseModel):
     model_config = ConfigDict(extra="ignore")
-    points: list = []
+    points: list[dict[str, Any]] = []
 
 class _WbCsvReq(BaseModel):
     model_config = ConfigDict(extra="ignore")
@@ -45,17 +46,17 @@ class _WbCompsPullReq(BaseModel):
 class _WbScoreReq(BaseModel):
     model_config = ConfigDict(extra="ignore")
     track: str = "residential"
-    property: dict = {}
+    property: dict[str, Any] = {}
 
 class _WbResearchReq(BaseModel):
     model_config = ConfigDict(extra="ignore")
-    research: dict = {}
-    valuation: dict | None = None
-    forecast: dict | None = None
+    research: dict[str, Any] = {}
+    valuation: dict[str, Any] | None = None
+    forecast: dict[str, Any] | None = None
 
 
 @router.post("/api/tax/estimate")
-def tax_estimate(payload: dict | None = None):
+def tax_estimate(payload: dict[str, Any] | None = None) -> dict[str, Any]:
     """地址 → 州 → 州平均税率 → 年房产税估算.
 
     body: {"address": "...", "price": 18500000}
@@ -97,7 +98,7 @@ def tax_estimate(payload: dict | None = None):
 
 
 @router.get("/api/wb/markets")
-def wb_markets():
+def wb_markets() -> dict[str, Any]:
     """嵌入的公开房价指数数据：市场列表 + 口径说明 + 公开数据源链接."""
     return {
         "markets": hpi.market_list(),
@@ -110,13 +111,13 @@ def wb_markets():
 
 
 @router.post("/api/wb/metrics")
-def wb_metrics(payload: dict):
+def wb_metrics(payload: dict[str, Any]) -> dict[str, Any]:
     prop = _validate(WbProperty, payload.get("property", payload), "房产")
     return {"property": prop.model_dump(), "metrics": workbench.property_metrics(prop)}
 
 
 @router.post("/api/wb/valuate")
-def wb_valuate(req: _WbValuateReq):
+def wb_valuate(req: _WbValuateReq) -> dict[str, Any]:
     prop = _validate(WbProperty, req.property, "房产")
     metrics = workbench.property_metrics(prop)
     comps = [_validate(WbComp, c, "可比") for c in req.comps]
@@ -135,7 +136,7 @@ def wb_valuate(req: _WbValuateReq):
 
 
 @router.post("/api/wb/forecast")
-def wb_forecast(req: _WbForecastReq):
+def wb_forecast(req: _WbForecastReq) -> dict[str, Any]:
     scenarios = [_validate(WbScenario, s, "情景") for s in req.scenarios] or [
         WbScenario(name="conservative", label="保守", annual_rate_pct=1.0),
         WbScenario(name="base", label="基准", annual_rate_pct=3.0),
@@ -145,17 +146,17 @@ def wb_forecast(req: _WbForecastReq):
 
 
 @router.post("/api/wb/series")
-def wb_series(req: _WbSeriesReq):
+def wb_series(req: _WbSeriesReq) -> dict[str, Any]:
     return workbench.series_stats(req.points)
 
 
 @router.post("/api/wb/comps/parse")
-def wb_comps_parse(req: _WbCsvReq):
+def wb_comps_parse(req: _WbCsvReq) -> dict[str, Any]:
     return workbench.parse_comps_csv(req.csv)
 
 
 @router.post("/api/wb/comps/pull")
-def wb_comps_pull(req: _WbCompsPullReq):
+def wb_comps_pull(req: _WbCompsPullReq) -> dict[str, Any]:
     """按地址从 TopHap CMA 一键拉取可比成交（recorded sales 口径）。"""
     if not (req.address or "").strip():
         raise HTTPException(422, "地址不能为空")
@@ -166,7 +167,7 @@ def wb_comps_pull(req: _WbCompsPullReq):
 
 
 @router.post("/api/wb/score")
-def wb_score(req: _WbScoreReq):
+def wb_score(req: _WbScoreReq) -> dict[str, Any]:
     """工作台一键打分：字段映射到现有核保模型，走现有打分引擎（逻辑零改动）."""
     if req.track not in ("residential", "commercial"):
         raise HTTPException(400, f"unknown track: {req.track}")
@@ -177,13 +178,13 @@ def wb_score(req: _WbScoreReq):
 
 
 @router.post("/api/wb/research")
-def wb_research(req: _WbResearchReq):
+def wb_research(req: _WbResearchReq) -> dict[str, Any]:
     r = _validate(WbResearch, req.research, "研究")
     return workbench.research_payload(r, req.valuation, req.forecast)
 
 
 @router.get("/api/wb/research/evidence")
-def wb_research_evidence(market_key: str = "", area: str = ""):
+def wb_research_evidence(market_key: str = "", area: str = "") -> dict[str, Any]:
     """EchoWatch 候选证据：六维各几条带链接的公开提及，供人工核对，不自动写入."""
     from app.services import echowatch_bridge
     if len(area) > 120:
@@ -192,13 +193,13 @@ def wb_research_evidence(market_key: str = "", area: str = ""):
 
 
 @router.post("/api/wb/research/report", response_class=HTMLResponse)
-def wb_research_report(req: _WbResearchReq):
+def wb_research_report(req: _WbResearchReq) -> str:
     r = _validate(WbResearch, req.research, "研究")
     return workbench.render_research_report(workbench.research_payload(r, req.valuation, req.forecast))
 
 
 @router.get("/api/wb/photos")
-def wb_photos(address: str = ""):
+def wb_photos(address: str = "") -> dict[str, Any]:
     """轻量取图：商业页 A 栏"外观"小图用。先查 24h 地址缓存，未命中做轻量 og:image 抓取。"""
     try:
         return research_pipeline.run_photos_pipeline(address)
@@ -207,7 +208,7 @@ def wb_photos(address: str = ""):
 
 
 @router.post("/api/wb/ownership/tree")
-def wb_ownership_tree(payload: dict):
+def wb_ownership_tree(payload: dict[str, Any]) -> dict[str, Any]:
     """产权穿透树（学自 Reonomy Top4）。
 
     body: {"address": "...", "owner_name": "可选/手动指定",
@@ -226,7 +227,7 @@ def wb_ownership_tree(payload: dict):
 
 
 @router.post("/api/wb/sell-readiness/score")
-def wb_sell_readiness_score(payload: dict):
+def wb_sell_readiness_score(payload: dict[str, Any]) -> dict[str, Any]:
     """卖方动机分（学自 Reonomy Top5）。
 
     body: {"address": "..."}。0-100 规则分（持有>10年+25 / 贷款到期<24mo+30 /
