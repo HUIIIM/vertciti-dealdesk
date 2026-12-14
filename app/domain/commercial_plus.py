@@ -16,11 +16,12 @@ from __future__ import annotations
 import copy
 import math
 from datetime import date
+from typing import Any
 
 from app.domain import uw_commercial
 
 
-def _f(x, default=0.0) -> float:
+def _f(x: Any, default: float = 0.0) -> float:
     try:
         v = float(x)
     except (TypeError, ValueError):
@@ -30,7 +31,7 @@ def _f(x, default=0.0) -> float:
     return v
 
 
-def _div(a, b) -> float | None:
+def _div(a: Any, b: Any) -> float | None:
     # 零分母处理（2026-10-10 已定）：零分母 → None（N/A 链），禁止 0.0 冒充。
     # 调用方一律做 None 守卫；前端/报表 None → "—"，绝不渲染 0.00/0%。
     b = _f(b)
@@ -38,7 +39,7 @@ def _div(a, b) -> float | None:
 
 
 # ---------------------------------------------------------------- NOI 银行调整桥
-def noi_bank_bridge(result: dict, market_vacancy_pct: float | None = None, lang: str = "zh") -> dict:
+def noi_bank_bridge(result: dict[str, Any], market_vacancy_pct: float | None = None, lang: str = "zh") -> dict[str, Any]:
     """卖方 NOI → 银行口径 NOI waterfall（专家规范 §2.1）.
 
     每一项单独成行，带金额与一句话依据；规则估算项标 🟡。
@@ -116,7 +117,7 @@ def noi_bank_bridge(result: dict, market_vacancy_pct: float | None = None, lang:
 
 
 # ---------------------------------------------------------------- DSCR 双轨
-def dscr_dual(result: dict, bank_noi: float | None = None, lang: str = "zh") -> dict:
+def dscr_dual(result: dict[str, Any], bank_noi: float | None = None, lang: str = "zh") -> dict[str, Any]:
     """DSCR 双轨：trailing 主 / pro forma 辅，每个数字强制口径标注（P0-4）.
 
     口径铁律：分子=银行口径 NOI（有则用，无则回退现金流口径并如实标注）；
@@ -149,7 +150,7 @@ def dscr_dual(result: dict, bank_noi: float | None = None, lang: str = "zh") -> 
     proforma_dscr = proj.get("dscr")
     proforma_dscr = None if proforma_dscr is None else _f(proforma_dscr)
 
-    def _dscr_label(v):
+    def _dscr_label(v: float | None) -> str:
         return "—" if v is None else "{:.2f}x".format(v)
 
     return {
@@ -176,7 +177,7 @@ def dscr_dual(result: dict, bank_noi: float | None = None, lang: str = "zh") -> 
 
 
 # ---------------------------------------------------------------- rent roll 摘要
-def rent_roll_summary(result: dict, lang: str = "zh") -> dict:
+def rent_roll_summary(result: dict[str, Any], lang: str = "zh") -> dict[str, Any]:
     rr = result.get("rent_roll") or {}
     tenants = [t for t in (rr.get("tenants") or []) if isinstance(t, dict)]
     total_annual = sum(_f(t.get("annual_rent")) for t in tenants)
@@ -220,7 +221,7 @@ def rent_roll_summary(result: dict, lang: str = "zh") -> dict:
     # 前三集中度
     by_rent = sorted(tenants, key=lambda t: _f(t.get("annual_rent")), reverse=True)
     top3 = sum(_f(t.get("annual_rent")) for t in by_rent[:3])
-    conc3 = _div(top3, total_annual) if total_annual else 0.0
+    conc3 = (_div(top3, total_annual) or 0.0) if total_annual else 0.0
     return {
         "has_rent_roll": bool(tenants),
         "tenant_count": len(tenants),
@@ -239,7 +240,7 @@ def rent_roll_summary(result: dict, lang: str = "zh") -> dict:
 
 
 # ---------------------------------------------------------------- 压力测试
-STRESS_TIERS = {
+STRESS_TIERS: dict[str, Any] = {
     "rate_bps": [100, 200, 300],
     "vacancy_pp": [2, 5, 10],
     "rent_pct": [-5, -10, -20],
@@ -247,8 +248,8 @@ STRESS_TIERS = {
 }
 
 
-def _tweak(data: dict, rate_delta: float = 0.0, vac_delta: float = 0.0,
-           rent_mult: float = 1.0) -> dict:
+def _tweak(data: dict[str, Any], rate_delta: float = 0.0, vac_delta: float = 0.0,
+           rent_mult: float = 1.0) -> dict[str, Any]:
     # 标准 v1.0 §1.1：analysis 输入层 [PCT] —— rate_delta / vac_delta 均为百分点
     d = copy.deepcopy(data)
     a = d.setdefault("analysis", {})
@@ -265,10 +266,10 @@ def _tweak(data: dict, rate_delta: float = 0.0, vac_delta: float = 0.0,
     return d
 
 
-def stress_table(data: dict, loan_amount: float | None = None,
-                 market_vacancy_pct: float | None = None, lang: str = "zh") -> dict:
+def stress_table(data: dict[str, Any], loan_amount: float | None = None,
+                 market_vacancy_pct: float | None = None, lang: str = "zh") -> dict[str, Any]:
     """压力测试表：行=档位，列=DSCR / Debt Yield / Breakeven；破红线标红."""
-    scenarios = [(("Base" if lang == "en" else "基准"), {})]
+    scenarios: list[tuple[str, dict[str, Any]]] = [(("Base" if lang == "en" else "基准"), {})]
     for bps in STRESS_TIERS["rate_bps"]:
         # 标准 v1.0：rate 输入 [PCT] —— 100bps = 1.0 个百分点
         scenarios.append(((f"Rate +{bps}bps" if lang == "en" else f"利率 +{bps}bps"), {"rate_delta": bps / 100}))
@@ -312,10 +313,10 @@ def stress_table(data: dict, loan_amount: float | None = None,
 
 
 # ---------------------------------------------------------------- 主入口
-def compute_plus(data: dict, loan_amount: float | None = None,
-                 valuation_range: dict | None = None,
+def compute_plus(data: dict[str, Any], loan_amount: float | None = None,
+                 valuation_range: dict[str, Any] | None = None,
                  market_vacancy_pct: float | None = None,
-                 with_stress: bool = True, lang: str = "zh") -> dict:
+                 with_stress: bool = True, lang: str = "zh") -> dict[str, Any]:
     """compute_all() 输出 ＋ 增补指标（不改 compute_all 逻辑）."""
     data = data or {}
     base = uw_commercial.compute_all(data)
@@ -326,13 +327,15 @@ def compute_plus(data: dict, loan_amount: float | None = None,
     debt_yield = _div(bank_noi, loan)   # D3：loan=0 → None（N/A 链），禁 0.0 冒充
 
     # LTV 双算：按估值区间下限/上限；无区间时按收购价并注记
-    ltv = {"loan": round(loan, 2)}
+    ltv: dict[str, Any] = {"loan": round(loan, 2)}
     vr = valuation_range or {}
     vlo, vhi = _f(vr.get("lo")), _f(vr.get("hi"))
     if vlo > 0 and vhi > 0:
+        lo_ltv = _div(loan, vlo)   # vlo>0 时分母非零、必非 None；守卫与 at_purchase 同式
+        hi_ltv = _div(loan, vhi)
         ltv.update({
-            "at_range_lo": round(_div(loan, vlo), 4),
-            "at_range_hi": round(_div(loan, vhi), 4),
+            "at_range_lo": None if lo_ltv is None else round(lo_ltv, 4),
+            "at_range_hi": None if hi_ltv is None else round(hi_ltv, 4),
             "range": [vlo, vhi],
             "note": "Banks always underwrite to the conservative value (range low)" if lang == "en" else "银行永远看保守值（区间下限）",
         })
