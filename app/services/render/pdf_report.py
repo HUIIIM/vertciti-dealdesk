@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import io
 import os
+from typing import Any
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -86,20 +87,20 @@ CONTENT_W = PAGE_W - 2 * MARGIN
 
 
 # ---------------------------------------------------------------- 格式化
-def _pct(x, digits=1):
+def _pct(x: float | None, digits: int = 1) -> str:
     return "—" if x is None else f"{x * 100:.{digits}f}%"
 
 
-def _money(x):
+def _money(x: float | None) -> str:
     # Phase 5 第六轮微修复 #8（newbie）：负号放 $ 前面（-$7,585），不许 $-7,585
     return "—" if x is None else ("-$" + f"{abs(x):,.0f}" if x < 0 else f"${x:,.0f}")
 
 
-def _num(x, digits=2):
+def _num(x: float | None, digits: int = 2) -> str:
     return "—" if x is None else f"{x:.{digits}f}"
 
 
-def _key_metrics(track: str, m: dict) -> list[tuple[str, str]]:
+def _key_metrics(track: str, m: dict[str, Any]) -> list[tuple[str, str]]:
     """(标签, 值) × 6，L0 级核心指标。"""
     if track == "residential":
         return [
@@ -121,7 +122,7 @@ def _key_metrics(track: str, m: dict) -> list[tuple[str, str]]:
 
 
 # ---------------------------------------------------------------- 样式
-def _styles() -> dict:
+def _styles() -> dict[str, ParagraphStyle]:
     base = {"fontName": FONT, "textColor": INK, "leading": 15}
     return {
         "h1": ParagraphStyle("h1", fontName=FONT, fontSize=20,
@@ -153,7 +154,7 @@ def _styles() -> dict:
 
 
 # ---------------------------------------------------------------- 页眉页脚
-def _header_footer(canvas, doc):
+def _header_footer(canvas: Any, doc: Any) -> None:
     canvas.saveState()
     # 页眉
     canvas.setFont(FONT, 8)
@@ -180,7 +181,7 @@ def _header_footer(canvas, doc):
 
 
 # ---------------------------------------------------------------- 组件
-def _section_title(st: dict, text: str):
+def _section_title(st: dict[str, ParagraphStyle], text: str) -> Table:
     """带 teal 左线的小节标题。"""
     t = Table([[Paragraph(f"<font color=\"#FF4713\">▍</font> {text}", st["section"])]],
               colWidths=[CONTENT_W])
@@ -193,7 +194,7 @@ def _section_title(st: dict, text: str):
     return t
 
 
-def _verdict_panel(st: dict, s: dict, verdict: dict | None = None) -> Table:
+def _verdict_panel(st: dict[str, ParagraphStyle], s: dict[str, Any], verdict: dict[str, Any] | None = None) -> Table:
     """L0 结论面板：巨型分数 + 等级徽章 + 结论。"""
     grade = s["grade"]
     gc = GRADE_COLORS.get(grade, MUTED)
@@ -264,7 +265,7 @@ def _verdict_panel(st: dict, s: dict, verdict: dict | None = None) -> Table:
     return panel
 
 
-def _metrics_grid(st: dict, track: str, m: dict) -> Table:
+def _metrics_grid(st: dict[str, ParagraphStyle], track: str, m: dict[str, Any]) -> Table:
     """3×2 核心指标网格。"""
     items = _key_metrics(track, m)
     cells = []
@@ -294,7 +295,7 @@ def _metrics_grid(st: dict, track: str, m: dict) -> Table:
     return grid
 
 
-def _check_list(st: dict, title: str, items: list, ok_color: str) -> list:
+def _check_list(st: dict[str, ParagraphStyle], title: str, items: list[Any], ok_color: str) -> list[Any]:
     """✓/✕ 列表（否决检查用）。"""
     flow = [_section_title(st, title)]
     if not items:
@@ -319,7 +320,7 @@ def _check_list(st: dict, title: str, items: list, ok_color: str) -> list:
     return flow
 
 
-def _dimensions_table(st: dict, dims: list) -> Table:
+def _dimensions_table(st: dict[str, ParagraphStyle], dims: list[dict[str, Any]]) -> Table:
     """评分明细：维度 | 权重 | 得分 | 得分条 | 说明。"""
     header = [Paragraph("<b>维度</b>", st["cell_b"]),
               Paragraph("<b>权重</b>", st["cell_b"]),
@@ -358,7 +359,7 @@ def _dimensions_table(st: dict, dims: list) -> Table:
     return t
 
 
-def _checks_table(st: dict, checks: list) -> Table:
+def _checks_table(st: dict[str, ParagraphStyle], checks: list[dict[str, Any]]) -> Table:
     """阈值对照表。"""
     rows = [[Paragraph("<b>检查项</b>", st["cell_b"]),
              Paragraph("<b>状态</b>", st["cell_b"]),
@@ -385,11 +386,11 @@ def _checks_table(st: dict, checks: list) -> Table:
 
 
 # ---------------------------------------------------------------- 主入口
-def _esc(t) -> str:
+def _esc(t: Any) -> str:
     return str(t).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 
-def _chart_flowables(png_buf, caption: str, st: dict) -> list:
+def _chart_flowables(png_buf: Any, caption: str, st: dict[str, ParagraphStyle]) -> list[Any]:
     """Pillow PNG → ReportLab Image（等比缩到内容宽度）+ 图注。"""
     from PIL import Image as _PILImage
     png_buf.seek(0)
@@ -403,7 +404,7 @@ def _chart_flowables(png_buf, caption: str, st: dict) -> list:
             Spacer(1, 4)]
 
 
-def build_pdf(project: dict) -> bytes:
+def build_pdf(project: dict[str, Any]) -> bytes:
     """生成投资筛选备忘录 PDF，返回字节串。"""
     _register_fonts()
     st = _styles()
