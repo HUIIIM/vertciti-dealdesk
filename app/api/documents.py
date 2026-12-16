@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+from typing import Any
 
 from fastapi import APIRouter, File, HTTPException, Request, UploadFile
 from fastapi.responses import Response
@@ -22,7 +23,7 @@ router = APIRouter(tags=["documents"])
 
 
 @router.post("/api/wb/intake/gate")
-def wb_intake_gate(payload: dict):
+def wb_intake_gate(payload: dict[str, Any]) -> dict[str, Any]:
     """Intake 数据质量门：对任意字段集合跑门。
 
     payload: {deal_type: commercial|residential, fields: {flat_key: value} 或
@@ -42,7 +43,7 @@ def wb_intake_gate(payload: dict):
 
 
 @router.post("/api/wb/intake/run")
-def wb_intake_run(req: _WbIntakeReq):
+def wb_intake_run(req: _WbIntakeReq) -> dict[str, Any]:
     """智能搜集：纯地址或房源链接 → 全网公开信息自动搜集.
 
     慢接口（多次公网抓取，约 30-90 秒）。每个字段带来源/抓取时间/可信度；
@@ -57,7 +58,7 @@ def wb_intake_run(req: _WbIntakeReq):
 
 
 @router.post("/api/wb/intake/pdf")
-async def wb_intake_pdf(request: Request, file: UploadFile = File(...)):
+async def wb_intake_pdf(request: Request, file: UploadFile = File(...)) -> dict[str, Any]:
     """PDF intake：上传房源 flyer/OM/卖方材料 → 文本提取 → 结构化字段.
 
     全部字段标"卖方材料口径、待独立验证"。
@@ -85,7 +86,7 @@ async def wb_intake_pdf(request: Request, file: UploadFile = File(...)):
 
 
 @router.post("/api/wb/intake/pdf-ocr-text")
-def wb_intake_pdf_ocr_text(payload: dict):
+def wb_intake_pdf_ocr_text(payload: dict[str, Any]) -> dict[str, Any]:
     """住宅扫描版 PDF OCR 文本 intake。
 
     扫描 PDF 无文本层时 /api/wb/intake/pdf 返回 needs_ocr；浏览器端
@@ -110,7 +111,7 @@ def wb_intake_pdf_ocr_text(payload: dict):
 # ---------------- 商业核保 PDF intake：OM/flyer → 商业字段 → 自动填表 ----------------
 
 @router.post("/api/uw-commercial/intake/pdf")
-async def uw_commercial_intake_pdf(request: Request, file: UploadFile = File(...)):
+async def uw_commercial_intake_pdf(request: Request, file: UploadFile = File(...)) -> dict[str, Any]:
     """商业 PDF intake：上传 OM/flyer/卖方材料 → 提取商业核保字段.
 
     返回 fields[]（key 直接对应 uw-commercial.html 的 data-in 路径）
@@ -139,7 +140,7 @@ async def uw_commercial_intake_pdf(request: Request, file: UploadFile = File(...
 
 
 @router.post("/api/uw-commercial/intake/pdf-ocr-text")
-def uw_commercial_intake_pdf_ocr_text(payload: dict):
+def uw_commercial_intake_pdf_ocr_text(payload: dict[str, Any]) -> dict[str, Any]:
     """商业扫描版 PDF OCR 文本 intake。
 
     扫描 PDF 无文本层时 /api/uw-commercial/intake/pdf 返回 needs_ocr；
@@ -165,7 +166,7 @@ def uw_commercial_intake_pdf_ocr_text(payload: dict):
 # ---------------- 商业核保粘贴文本 intake：粘贴 OM/flyer 文本 → 商业字段 ----------------
 
 @router.post("/api/uw-commercial/intake/text")
-def uw_commercial_intake_text(payload: dict):
+def uw_commercial_intake_text(payload: dict[str, Any]) -> dict[str, Any]:
     """商业粘贴文本 intake：粘贴 OM/flyer/卖方材料文本
     → 提取商业核保字段（价格/面积/NOI/租户）。
 
@@ -187,7 +188,7 @@ def uw_commercial_intake_text(payload: dict):
 # ---------------- 商业核保截图 intake：房源截图 → OCR → 商业字段 → 自动填表 ----------------
 
 @router.post("/api/uw-commercial/intake/image-text")
-def uw_commercial_intake_image_text(payload: dict):
+def uw_commercial_intake_image_text(payload: dict[str, Any]) -> dict[str, Any]:
     """商业截图 OCR 文本 intake。
 
     浏览器端 Tesseract.js 对截图做 OCR 后把文本发到这里，与 PDF intake
@@ -210,7 +211,7 @@ def uw_commercial_intake_image_text(payload: dict):
 
 
 @router.post("/api/uw-commercial/intake/image")
-async def uw_commercial_intake_image(request: Request, file: UploadFile = File(...)):
+async def uw_commercial_intake_image(request: Request, file: UploadFile = File(...)) -> dict[str, Any]:
     """商业截图直传 intake：服务端 OCR（tesseract 可用时）→ 商业字段。
 
     生产 serverless 无 tesseract 时返回 422 + error_code=ocr_unavailable_server，
@@ -241,7 +242,7 @@ async def uw_commercial_intake_image(request: Request, file: UploadFile = File(.
 # ---------------- 截图 intake：房源页截图 → pending 队列 → cron 视觉提取 ----------------
 
 @router.post("/api/wb/intake/image")
-async def wb_intake_image(request: Request, file: UploadFile = File(...)):
+async def wb_intake_image(request: Request, file: UploadFile = File(...)) -> dict[str, Any]:
     """截图 intake：上传房源页截图（png/jpg/webp）→ 存入 pending 队列.
 
     视觉提取由定时 watcher 排队完成，结果经
@@ -258,13 +259,13 @@ async def wb_intake_image(request: Request, file: UploadFile = File(...)):
 
 
 @router.get("/api/wb/intake/pending")
-def wb_intake_pending():
+def wb_intake_pending() -> dict[str, Any]:
     """列出截图提取任务（pending/done/failed）。"""
     return {"tasks": image_intake.list_tasks()}
 
 
 @router.get("/api/wb/intake/extracted/{task_id}")
-def wb_intake_extracted(task_id: str):
+def wb_intake_extracted(task_id: str) -> dict[str, Any]:
     """取回某截图任务的视觉提取结果（renderIntake 兼容格式，附 quality_gate）。"""
     try:
         return image_intake.get_extracted(task_id)
@@ -275,7 +276,7 @@ def wb_intake_extracted(task_id: str):
 
 
 @router.get("/api/wb/intake/original/{task_id}")
-def wb_intake_original(task_id: str):
+def wb_intake_original(task_id: str) -> Response:
     """取回某截图任务的原图字节（Stage 2 消费腿：本机 extractor 拉取用）。
 
     Content-Type 按原图扩展名；鉴权与 wb 既有端点同一面（全局中间件
@@ -291,7 +292,7 @@ def wb_intake_original(task_id: str):
 
 
 @router.post("/api/wb/intake/extracted/{task_id}")
-async def wb_intake_extracted_write(request: Request, task_id: str):
+async def wb_intake_extracted_write(request: Request, task_id: str) -> dict[str, Any]:
     """回写某截图任务的视觉提取结果（extracted.json 全文，Stage 2 消费腿）。
 
     路由层先判原始体大小（>2MB 直接 400、不解析）；契约校验与原子落盘
@@ -315,7 +316,7 @@ async def wb_intake_extracted_write(request: Request, task_id: str):
 
 
 @router.post("/api/wb/intake/image-text")
-def wb_intake_image_text(payload: dict):
+def wb_intake_image_text(payload: dict[str, Any]) -> dict[str, Any]:
     """住宅截图 OCR 文本 intake。
 
     浏览器端 OCR 后把文本发到这里，走住宅抽取引擎；返回
@@ -338,7 +339,7 @@ def wb_intake_image_text(payload: dict):
 
 
 @router.get("/api/uw/rentroll/template.xlsx")
-def rentroll_template():
+def rentroll_template() -> Response:
     """rent roll 导入模板（Excel）：逐租户行，用户填完上传."""
     from openpyxl import Workbook
     wb = Workbook()
@@ -361,7 +362,7 @@ def rentroll_template():
 
 
 @router.post("/api/uw/rentroll/parse")
-async def rentroll_parse(request: Request, file: UploadFile | None = File(None)):
+async def rentroll_parse(request: Request, file: UploadFile | None = File(None)) -> dict[str, Any]:
     """rent roll 导入：上传 Excel 模板 或 body 粘贴 {"rows": [...]}.
 
     返回 uw 租户行格式（suite/tenant/sf/monthly_rent/lease_start/lease_end/
@@ -371,7 +372,7 @@ async def rentroll_parse(request: Request, file: UploadFile | None = File(None))
     P0-13：模板示例行（"示例租户"）自动跳过并计数；日期解析失败只清空该字段
     （计入 bad_dates），不静默吞掉租户行。
     """
-    rows: list[dict] = []
+    rows: list[dict[str, Any]] = []
     skipped_example = 0  # P0-13：跳过的模板示例行数
     if file is not None:
         _check_upload_size(request, 5 * 1024 * 1024, "rent roll")
@@ -388,7 +389,7 @@ async def rentroll_parse(request: Request, file: UploadFile | None = File(None))
         if len(vals) < 2:
             raise HTTPException(400, "模板为空（至少需要表头＋1 行）")
         header = [str(h or "").strip() for h in vals[0]]
-        def col(*names):
+        def col(*names: str) -> int | None:
             for n in names:
                 if n in header:
                     return header.index(n)
@@ -401,7 +402,8 @@ async def rentroll_parse(request: Request, file: UploadFile | None = File(None))
         for line in vals[1:]:
             if not any(line):
                 continue
-            get = lambda c: line[c] if c is not None and c < len(line) else ""
+            def get(c: int | None) -> Any:
+                return line[c] if c is not None and c < len(line) else ""
             tenant_name = str(get(c_tenant) or "").strip()
             # P0-13：模板示例行不是真实租户，直接跳过
             if tenant_name == "示例租户" or tenant_name.startswith("示例"):
@@ -424,7 +426,7 @@ async def rentroll_parse(request: Request, file: UploadFile | None = File(None))
                     skipped_example += 1
                     continue
                 rows.append(r0)
-    tenants = []
+    tenants: list[dict[str, Any]] = []
     bad_dates = 0  # P0-13：日期解析失败的租户行数（字段置空，不丢行）
     for r0 in rows:
         try:
