@@ -12,6 +12,7 @@ import io
 import math
 import os
 from datetime import datetime
+from typing import Any, cast
 from zoneinfo import ZoneInfo
 
 from reportlab.lib.colors import HexColor
@@ -61,7 +62,7 @@ WARN = HexColor(brand.AMBER_TEXT)
 BAD = HexColor(brand.RED)
 
 
-def _ok(v) -> bool:
+def _ok(v: Any) -> bool:
     """有限数字才算有效输入/结果；None/NaN/inf → False。"""
     try:
         v = float(v)
@@ -70,32 +71,32 @@ def _ok(v) -> bool:
     return not (math.isnan(v) or math.isinf(v))
 
 
-def _money(v) -> str:
+def _money(v: Any) -> str:
     if not _ok(v):
         return "—"
     v = float(v)
     return f"(${abs(v):,.0f})" if v < 0 else f"${v:,.0f}"
 
 
-def _pct(v, digits=2) -> str:
+def _pct(v: Any, digits: int = 2) -> str:
     if not _ok(v):
         return "—"
     return f"{float(v) * 100:.{digits}f}%"
 
 
-def _x(v, digits=2) -> str:
+def _x(v: Any, digits: int = 2) -> str:
     if not _ok(v):
         return "—"
     return f"{float(v):.{digits}f}×"
 
 
-def _esc(t) -> str:
+def _esc(t: Any) -> str:
     return (str(t).replace("&", "&amp;").replace("<", "&lt;")
             .replace(">", "&gt;"))
 
 
 # ---------------------------------------------------------------- 数据
-def build_tearsheet_data(r: dict, deal: dict | None = None) -> dict:
+def build_tearsheet_data(r: dict[str, Any], deal: dict[str, Any] | None = None) -> dict[str, Any]:
     """从 compute_all() 结果生成一页纸数据。
 
     metrics：价格/NOI/cap/全口径现金需求/月供/DSCR（缺数= None）。
@@ -112,28 +113,28 @@ def build_tearsheet_data(r: dict, deal: dict | None = None) -> dict:
     tier_s_ok = bool(r.get("tier_s_ok"))
     has_rr = bool(deal.get("has_rent_roll")) or bool((r.get("rent_roll", {}) or {}).get("rows"))
 
-    purchase = float(an.get("purchase_price")) if tier_s_ok else None
+    purchase = float(cast(Any, an.get("purchase_price"))) if tier_s_ok else None
     debt = float(an.get("annual_debt_service") or 0.0)
     liq = float(an.get("net_liquidity") or 0.0)
 
-    noi_in = float(an.get("inplace_noi")) if has_rr else None
-    noi_pro = float(an.get("projected_noi")) if has_rr else None
-    cap_in = (noi_in / purchase) if (_ok(noi_in) and _ok(purchase) and purchase) else None
-    market_cap = float(an.get("market_cap_rate")) if _ok(an.get("market_cap_rate")) else None
+    noi_in = float(cast(Any, an.get("inplace_noi"))) if has_rr else None
+    noi_pro = float(cast(Any, an.get("projected_noi"))) if has_rr else None
+    cap_in = (noi_in / purchase) if (_ok(noi_in) and _ok(purchase) and noi_in is not None and purchase) else None
+    market_cap = float(cast(Any, an.get("market_cap_rate"))) if _ok(an.get("market_cap_rate")) else None
     proj = an.get("projected", {}) or {}
     inp = an.get("inplace", {}) or {}
-    dscr_pro = float(proj.get("dscr")) if (debt > 0 and has_rr) else None
-    dscr_in = float(inp.get("dscr")) if (debt > 0 and has_rr) else None
+    dscr_pro = float(cast(Any, proj.get("dscr"))) if (debt > 0 and has_rr) else None
+    dscr_in = float(cast(Any, inp.get("dscr"))) if (debt > 0 and has_rr) else None
     monthly = (debt / 12.0) if (debt > 0 and tier_s_ok) else None
     cash_needed = liq if tier_s_ok else None
-    breakeven = float(an.get("breakeven_occupancy")) if (has_rr and _ok(an.get("breakeven_occupancy"))) else None
-    coc_pro = float(proj.get("cash_on_cash")) if has_rr else None
+    breakeven = float(cast(Any, an.get("breakeven_occupancy"))) if (has_rr and _ok(an.get("breakeven_occupancy"))) else None
+    coc_pro = float(cast(Any, proj.get("cash_on_cash"))) if has_rr else None
     ex = an.get("exit", {}) or {}
-    irr = float(ex.get("irr")) if _ok(ex.get("irr")) else None
-    em = float(ex.get("equity_multiple")) if _ok(ex.get("equity_multiple")) else None
+    irr = float(cast(Any, ex.get("irr"))) if _ok(ex.get("irr")) else None
+    em = float(cast(Any, ex.get("equity_multiple"))) if _ok(ex.get("equity_multiple")) else None
     hold_years = ex.get("hold_years")
 
-    metrics = [
+    metrics: list[tuple[str, str]] = [
         ("收购价", _money(purchase)),
         ("在手 NOI", _money(noi_in)),
         ("预测 NOI", _money(noi_pro)),
@@ -149,31 +150,31 @@ def build_tearsheet_data(r: dict, deal: dict | None = None) -> dict:
     ]
 
     # ---------------------------------------------------------- 3 highlights
-    hl = []  # (severity_rank, level_label, text); rank: 0 危 / 1 警 / 2 好
+    hl: list[tuple[int, str, str]] = []  # (severity_rank, level_label, text); rank: 0 危 / 1 警 / 2 好
     if tier_s:
         _cn = {"purchase_price": "收购价", "net_rentable_sf": "可租面积",
                "property_type": "物业类型"}
         names = "、".join(_cn.get(g, g) for g in tier_s)
         hl.append((0, "危", f"数据不足：缺少{names}，以下关键数字不可用，先补数再做判断"))
-    if _ok(dscr_pro) and dscr_pro < 1.0:
+    if _ok(dscr_pro) and dscr_pro is not None and dscr_pro < 1.0:
         hl.append((0, "危", f"偿付告警：预测 DSCR {_x(dscr_pro)} < 1.0×，现金流覆盖不了月供"))
-    elif _ok(dscr_pro) and dscr_pro < 1.25:
+    elif _ok(dscr_pro) and dscr_pro is not None and dscr_pro < 1.25:
         hl.append((1, "警", f"DSCR {_x(dscr_pro)} 低于银行常规口径 1.25×，融资条件可能收紧"))
-    if _ok(breakeven) and breakeven > 0.90:
+    if _ok(breakeven) and breakeven is not None and breakeven > 0.90:
         hl.append((1, "警", f"盈亏平衡出租率 {_pct(breakeven, 1)}，出租率安全垫薄"))
-    if _ok(cap_in) and _ok(market_cap):
+    if _ok(cap_in) and _ok(market_cap) and cap_in is not None and market_cap is not None:
         bps = (cap_in - market_cap) * 10000
         if bps >= 100:
             hl.append((2, "好", f"定价折价：在手 cap 高出市场约 {bps:.0f}bps"))
         elif bps <= -100:
             hl.append((1, "警", f"定价偏贵：在手 cap 低于市场约 {abs(bps):.0f}bps"))
-    if _ok(coc_pro) and coc_pro < 0.05:
+    if _ok(coc_pro) and coc_pro is not None and coc_pro < 0.05:
         hl.append((1, "警", f"预测现金回报 {_pct(coc_pro, 1)} 偏低（<5%）"))
-    if _ok(irr) and irr < 0.08:
+    if _ok(irr) and irr is not None and irr < 0.08:
         hl.append((1, "警", f"持有期 IRR {_pct(irr, 1)} 低于 8% 常见门槛"))
-    if _ok(dscr_pro) and dscr_pro >= 1.35:
+    if _ok(dscr_pro) and dscr_pro is not None and dscr_pro >= 1.35:
         hl.append((2, "好", f"偿付覆盖强劲：预测 DSCR {_x(dscr_pro)}"))
-    if _ok(irr) and irr >= 0.12:
+    if _ok(irr) and irr is not None and irr >= 0.12:
         hl.append((2, "好", f"持有期 IRR {_pct(irr, 1)}（{hold_years} 年）达标"))
     if tier_a and not tier_s:
         hl.append((1, "警", f"Tier A 缺口 {len(tier_a)} 项（含 {tier_a[0]}），部分模块为估算口径"))
@@ -185,13 +186,13 @@ def build_tearsheet_data(r: dict, deal: dict | None = None) -> dict:
     # ---------------------------------------------------------- 下一步建议
     if tier_s:
         next_step = f"先补齐缺失字段（{names}），再做 go/no-go 判断"
-    elif _ok(dscr_pro) and dscr_pro < 1.0:
+    elif _ok(dscr_pro) and dscr_pro is not None and dscr_pro < 1.0:
         next_step = "放弃或重谈价格：当前预测现金流无法覆盖月供，降价或卖方融资是唯二出路"
-    elif _ok(dscr_pro) and dscr_pro < 1.20:
+    elif _ok(dscr_pro) and dscr_pro is not None and dscr_pro < 1.20:
         next_step = "与 lender 确认 DSCR 计算口径，同时要求卖方降价或提供过渡期租金担保"
-    elif _ok(breakeven) and breakeven > 0.90:
+    elif _ok(breakeven) and breakeven is not None and breakeven > 0.90:
         next_step = "核实出租率假设：逐户核对租约到期日与市场租金，安排实地尽调"
-    elif _ok(cap_in) and _ok(market_cap) and (cap_in - market_cap) * 10000 <= -100:
+    elif _ok(cap_in) and _ok(market_cap) and cap_in is not None and market_cap is not None and (cap_in - market_cap) * 10000 <= -100:
         next_step = "定价高于市场：用可比成交压价，或转向备选标的"
     elif tier_a:
         next_step = f"补齐 Tier A 缺口（{tier_a[0]} 等），消除估算口径后做正式核保"
@@ -209,7 +210,7 @@ def build_tearsheet_data(r: dict, deal: dict | None = None) -> dict:
 
 
 # ---------------------------------------------------------------- 渲染
-def _dp(text, size=9, color=INK, bold=False, align="left", leading=None):
+def _dp(text: Any, size: float = 9, color: HexColor = INK, bold: bool = False, align: str = "left", leading: float | None = None) -> Paragraph:
     align_i = {"left": 0, "center": 1, "right": 2}[align]
     return Paragraph(
         f"<font face='{FONT}' size='{size}' color='{color}'>"
@@ -220,9 +221,9 @@ def _dp(text, size=9, color=INK, bold=False, align="left", leading=None):
     )
 
 
-def tearsheet_story(data: dict, cw: float) -> list:
+def tearsheet_story(data: dict[str, Any], cw: float) -> list[Any]:
     """一页纸的 platypus story（供备忘录封面页合并复用）。"""
-    story = []
+    story: list[Any] = []
     story.append(_dp("DEAL TEAR SHEET · 投资一页纸", 15, INK, True))
     sub = data["name"]
     if data["address"] and data["address"] != data["name"]:
@@ -232,11 +233,11 @@ def tearsheet_story(data: dict, cw: float) -> list:
     story.append(Spacer(1, 3 * mm))
 
     # 关键指标网格（2 列 × 6 行）
-    rows = []
+    rows: list[Any] = []
     ms = data["metrics"]
     for i in range(0, len(ms), 2):
         pair = ms[i:i + 2]
-        cells = []
+        cells: list[Any] = []
         for label, val in pair:
             cells.append(_dp(label, 8, MUTED))
             cells.append(_dp(val, 11, INK, True))
@@ -283,7 +284,7 @@ def tearsheet_story(data: dict, cw: float) -> list:
     return story
 
 
-def build_tearsheet_pdf(r: dict, deal: dict | None = None) -> bytes:
+def build_tearsheet_pdf(r: dict[str, Any], deal: dict[str, Any] | None = None) -> bytes:
     """独立一页纸 PDF（A4，严格一页）。"""
     _register_fonts()
     data = build_tearsheet_data(r, deal)
