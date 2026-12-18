@@ -11,7 +11,7 @@ import csv
 import html
 import io
 from datetime import datetime
-from typing import Optional
+from typing import Any, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -54,7 +54,7 @@ class WbProperty(BaseModel):
     reserves_months: float = Field(default=0, ge=0)
 
 
-def property_metrics(p: WbProperty) -> dict:
+def property_metrics(p: WbProperty) -> dict[str, Any]:
     """物业全口径财务测算（月/年度口径统一换算）."""
     gross = p.monthly_rent + p.other_income_monthly
     egi_m = gross * (1 - p.vacancy_pct / 100)
@@ -102,7 +102,7 @@ COMP_STATUS_LABELS = {"sold": "已成交", "under_contract": "已签约", "for_s
 COMP_STATUS_NOTE = "sold=已成交（登记成交价），under_contract=已签约（签约价，供参考），for_sale=在售挂牌（挂牌价，仅参考）"
 
 
-def normalize_comp_status(v) -> str:
+def normalize_comp_status(v: Any) -> str:
     """可比状态归一化：兼容旧 active→for_sale，未知→sold。"""
     v = str(v or "sold").strip().lower()
     if v == "active":
@@ -126,22 +126,22 @@ class WbComp(BaseModel):
 
     @field_validator("status")
     @classmethod
-    def _norm_status(cls, v):
+    def _norm_status(cls, v: Any) -> str:
         return normalize_comp_status(v)
 
     @property
-    def cap_rate(self):
+    def cap_rate(self) -> float | None:
         """可比 cap rate = NOI/年 / 价格；无 NOI 时为 None（前端渲染 N/A）。"""
         return (self.noi_annual / self.price) if self.noi_annual and self.price else None
 
 
-def _r2(x):
+def _r2(x: float) -> float:
     return round(x, 2)
 
 
-def valuate_comps(comps: list[WbComp]) -> dict:
+def valuate_comps(comps: list[WbComp]) -> dict[str, Any]:
     """比较法估值（估算）：调整价 = 成交价 x (1+调整%)；默认按距离倒数加权."""
-    rows = []
+    rows: list[dict[str, Any]] = []
     for c in comps:
         adj_price = c.price * (1 + c.adjustment_pct / 100)
         price_sf = (c.price / c.sf) if c.sf > 0 else None
@@ -182,7 +182,7 @@ def valuate_comps(comps: list[WbComp]) -> dict:
     }
 
 
-def valuate_income(noi_annual: float, cap_rate_pct: float) -> dict:
+def valuate_income(noi_annual: float, cap_rate_pct: float) -> dict[str, Any]:
     """收益法估值（估算）：价值 = 年NOI / cap rate."""
     if noi_annual is None or cap_rate_pct is None or cap_rate_pct <= 0:
         return {"tag": ESTIMATE_TAG, "value": None,
@@ -197,7 +197,7 @@ def valuate_income(noi_annual: float, cap_rate_pct: float) -> dict:
 
 
 def reconcile(comp_value: Optional[float], income_value: Optional[float],
-              comp_weight: float = 0.5) -> dict:
+              comp_weight: float = 0.5) -> dict[str, Any]:
     """调和估值（估算）：两种方法按权重综合，给出区间."""
     vals = [v for v in (comp_value, income_value) if v]
     if not vals:
@@ -229,13 +229,14 @@ class WbScenario(BaseModel):
 
 
 def forecast(base_value: float, scenarios: list[WbScenario],
-             years: int = 3) -> dict:
+             years: int = 3) -> dict[str, Any]:
     """三年情景预测：每年价值 = 上年 x (1+年涨幅假设)."""
-    out = []
+    out: list[dict[str, Any]] = []
     for s in scenarios:
         g = s.annual_rate_pct / 100
         rg = s.rent_growth_pct / 100
-        path, rpath = [], []
+        path: list[float] = []
+        rpath: list[float] = []
         v = base_value
         for _ in range(years):
             v = v * (1 + g)
@@ -259,7 +260,7 @@ def forecast(base_value: float, scenarios: list[WbScenario],
 
 # ---------------- 指数序列（用户粘贴 / 嵌入） ----------------
 
-def series_stats(points: list[dict]) -> dict:
+def series_stats(points: list[dict[str, Any]]) -> dict[str, Any]:
     """指数序列统计：最新值、同比、累计、年化（CAGR）。points: [{q, value}]."""
     pts = [p for p in points if p.get("value")]
     if len(pts) < 2:
@@ -290,11 +291,12 @@ COMP_CSV_COLUMNS = ["address", "status", "price", "sale_date", "sf", "distance_m
                     "adjustment_pct", "noi_annual", "source", "note"]
 
 
-def parse_comps_csv(text: str) -> dict:
+def parse_comps_csv(text: str) -> dict[str, Any]:
     """解析周边成交 CSV（表头见 COMP_CSV_COLUMNS；price 必填；source 建议填）。
     status 归一化（兼容旧 active→for_sale）。"""
     reader = csv.DictReader(io.StringIO(text.strip()))
-    rows, errors = [], []
+    rows: list[dict[str, Any]] = []
+    errors: list[str] = []
     for i, r in enumerate(reader, start=2):
         try:
             price = float(str(r.get("price", "")).replace(",", "").replace("$", ""))
@@ -337,7 +339,7 @@ def _parse_input_state(address: str) -> str:
     return m2.group(1).upper() if m2 else ""
 
 
-def _check_subject_identity(address: str, fields: list) -> str | None:
+def _check_subject_identity(address: str, fields: list[Any]) -> str | None:
     """P0-3 (2026-10-05): 主体一致性校验。
 
     TopHap find_property_by_address 是模糊匹配，无效地址可能命中异地物业。
@@ -358,7 +360,7 @@ def _check_subject_identity(address: str, fields: list) -> str | None:
     return None
 
 
-def pull_comps(address: str) -> dict:
+def pull_comps(address: str) -> dict[str, Any]:
     """按地址从 TopHap CMA 拉取可比成交（recorded sales 口径）。
 
     返回 {"ok": True, rows, count, source, fetched_at, note}，
@@ -371,11 +373,11 @@ def pull_comps(address: str) -> dict:
     if not r.get("ok"):
         return {"ok": False, "error": r.get("note") or "TopHap 拉取失败"}
     # P0-3 (2026-10-05): 主体一致性校验——模糊命中异地物业时拒收，不沉默返回别处数据
-    identity_err = _check_subject_identity(address, r.get("fields"))
+    identity_err = _check_subject_identity(address, r.get("fields") or [])
     if identity_err:
         return {"ok": False, "error": identity_err}
     fetched_at = datetime.now().strftime("%Y-%m-%d %H:%M")
-    rows = []
+    rows: list[dict[str, Any]] = []
     for f in r.get("fields", []):
         if f.get("key") != "tophap_comps":
             continue
@@ -392,7 +394,7 @@ def pull_comps(address: str) -> dict:
             ppsf = c.get("price_per_sqft")
             if ppsf is None and sf > 0:
                 ppsf = price / sf
-            extra = []
+            extra: list[str] = []
             if c.get("year_built"):
                 extra.append(f"建于 {int(float(c['year_built']))} 年")
             if c.get("beds"):
@@ -445,7 +447,7 @@ class WbResearch(BaseModel):
     extra_notes: str = ""
 
 
-def research_completeness(r: WbResearch) -> dict:
+def research_completeness(r: WbResearch) -> dict[str, Any]:
     dims = [
         ("供给", r.supply_note, r.supply_source),
         ("需求", r.demand_note, r.demand_source),
@@ -464,8 +466,8 @@ def research_completeness(r: WbResearch) -> dict:
     }
 
 
-def research_payload(r: WbResearch, valuation: dict | None = None,
-                     forecast_data: dict | None = None) -> dict:
+def research_payload(r: WbResearch, valuation: dict[str, Any] | None = None,
+                     forecast_data: dict[str, Any] | None = None) -> dict[str, Any]:
     market = dict(hpi.get_market(r.market_key) or {})
     market["key"] = r.market_key
     return {
@@ -492,15 +494,15 @@ def research_payload(r: WbResearch, valuation: dict | None = None,
     }
 
 
-def _row(k, v):
+def _row(k: Any, v: Any) -> str:
     return f"<tr><th>{html.escape(str(k))}</th><td>{v}</td></tr>"
 
 
-def _money(x):
+def _money(x: Any) -> str:
     return "—" if x is None else f"${x:,.0f}"
 
 
-def render_research_report(data: dict) -> str:
+def render_research_report(data: dict[str, Any]) -> str:
     """市场调查报告：中文可打印 HTML（浏览器打印另存为 PDF）."""
     m = data.get("market") or {}
     comp = data.get("completeness") or {}
@@ -599,7 +601,7 @@ def render_research_report(data: dict) -> str:
 
 # ---------------- 工作台 → 打分引擎映射 ----------------
 
-def to_scoring_input(prop: WbProperty, track: str) -> dict:
+def to_scoring_input(prop: WbProperty, track: str) -> dict[str, Any]:
     """把工作台物业输入映射为现有打分模型的输入字段（只做字段映射，不改逻辑）."""
     if track == "commercial":
         return {
