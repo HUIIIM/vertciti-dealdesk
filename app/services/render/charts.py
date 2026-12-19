@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import io
+from typing import Any, cast
 
 from app.core import brand
 from app.paths import FONT_DIR
@@ -36,7 +37,7 @@ _FONT_PATH = str(FONT_DIR / "WQY-MicroHei.ttf")
 
 
 # ---------------------------------------------------------------- 数据准备
-def prep_cashflow(track: str, metrics: dict) -> dict | None:
+def prep_cashflow(track: str, metrics: dict[str, Any]) -> dict[str, Any] | None:
     """10 年累计现金流序列。None 表示数据不足。"""
     m = metrics or {}
     if track == "residential":
@@ -66,7 +67,7 @@ def prep_cashflow(track: str, metrics: dict) -> dict | None:
     }
 
 
-def prep_sensitivity(track: str, sens: dict | None) -> dict | None:
+def prep_sensitivity(track: str, sens: dict[str, Any] | None) -> dict[str, Any] | None:
     """租金 / 利率五档对月净现金流的影响。None 表示数据不足。"""
     if not sens:
         return None
@@ -75,8 +76,8 @@ def prep_sensitivity(track: str, sens: dict | None) -> dict | None:
     def norm_label(lbl: str) -> str:
         return "基准" if lbl == "+0%" else lbl
 
-    def steps(table):
-        out = []
+    def steps(table: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        out: list[dict[str, Any]] = []
         for row in table:
             v = row.get(cf_key)
             out.append({"label": norm_label(row.get("label", "")), "value": v})
@@ -91,8 +92,8 @@ def prep_sensitivity(track: str, sens: dict | None) -> dict | None:
     return {"rent": rent, "rate": rate, "unit": "月净现金流"}
 
 
-def prep_dimensions(dimensions: list) -> list:
-    out = []
+def prep_dimensions(dimensions: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
     for d in dimensions or []:
         w = d.get("weight") or 0
         pts = d.get("points") or 0
@@ -136,7 +137,7 @@ def svg_placeholder(title: str, w: int = 760, h: int = 120) -> str:
     )
 
 
-def svg_cashflow(prep: dict | None) -> str:
+def svg_cashflow(prep: dict[str, Any] | None) -> str:
     """累计现金流回本测算折线图。"""
     if not prep:
         return svg_placeholder("现金流回本测算")
@@ -150,11 +151,11 @@ def svg_cashflow(prep: dict | None) -> str:
     lo -= span * 0.08
     hi += span * 0.08
 
-    def X(i):
+    def X(i: float) -> float:
         return L + i / 10 * pw
 
-    def Y(v):
-        return T + (1 - (v - lo) / (hi - lo)) * ph
+    def Y(v: float) -> float:
+        return cast(float, T + (1 - (v - lo) / (hi - lo)) * ph)
 
     parts = [_SVG_HEAD.format(w=W, h=H, label="累计现金流回本测算")]
     # 网格 + Y 轴
@@ -201,7 +202,7 @@ def svg_cashflow(prep: dict | None) -> str:
     return "".join(parts)
 
 
-def _sens_bars_svg(parts: list, rows: list, title: str, ox: int, pw: int,
+def _sens_bars_svg(parts: list[str], rows: list[dict[str, Any]], title: str, ox: float, pw: float,
                    T: int, B: int, H: int, gmin: float, gmax: float) -> None:
     top, bot = T, H - B
     ph = bot - top
@@ -209,7 +210,7 @@ def _sens_bars_svg(parts: list, rows: list, title: str, ox: int, pw: int,
     slot = pw / n
     bw = slot * 0.62
 
-    def Y(v):
+    def Y(v: float) -> float:
         return top + (1 - (v - gmin) / (gmax - gmin)) * ph
 
     parts.append(f'<text x="{ox + pw/2:.1f}" y="{T-22}" text-anchor="middle" font-size="13" '
@@ -236,7 +237,7 @@ def _sens_bars_svg(parts: list, rows: list, title: str, ox: int, pw: int,
                      f'fill="{MUTED}" {_SVG_FONT}>{r["label"]}</text>')
 
 
-def svg_sensitivity(prep: dict | None) -> str:
+def svg_sensitivity(prep: dict[str, Any] | None) -> str:
     """租金 / 利率五档对月净现金流的影响（分组柱状）。"""
     if not prep:
         return svg_placeholder("敏感性分析")
@@ -258,7 +259,7 @@ def svg_sensitivity(prep: dict | None) -> str:
     return "".join(parts)
 
 
-def svg_dimensions(prep: list) -> str:
+def svg_dimensions(prep: list[dict[str, Any]]) -> str:
     """各维度得分 / 权重横向条形图。"""
     if not prep:
         return svg_placeholder("评分构成")
@@ -295,7 +296,7 @@ except Exception:  # pragma: no cover
     _PIL_OK = False
 
 
-def _pil_font(size: int, scale: int = 2):
+def _pil_font(size: int, scale: int = 2) -> Any:
     if not _PIL_OK:
         raise RuntimeError("Pillow 不可用")
     try:
@@ -304,7 +305,7 @@ def _pil_font(size: int, scale: int = 2):
         return ImageFont.load_default()
 
 
-def _png_bytes(img) -> io.BytesIO:
+def _png_bytes(img: Any) -> io.BytesIO:
     buf = io.BytesIO()
     img.save(buf, format="PNG")
     buf.seek(0)
@@ -323,7 +324,7 @@ def png_placeholder(title: str, scale: int = 2) -> io.BytesIO:
     return _png_bytes(img)
 
 
-def png_cashflow(prep: dict | None, scale: int = 2) -> io.BytesIO:
+def png_cashflow(prep: dict[str, Any] | None, scale: int = 2) -> io.BytesIO:
     if not prep:
         return png_placeholder("现金流回本测算", scale)
     W, H = 760 * scale, 300 * scale
@@ -338,11 +339,11 @@ def png_cashflow(prep: dict | None, scale: int = 2) -> io.BytesIO:
     lo -= span * 0.08
     hi += span * 0.08
 
-    def X(i):
+    def X(i: float) -> float:
         return L + i / 10 * pw
 
-    def Y(v):
-        return T + (1 - (v - lo) / (hi - lo)) * ph
+    def Y(v: float) -> float:
+        return cast(float, T + (1 - (v - lo) / (hi - lo)) * ph)
 
     f_tick, f_tag = _pil_font(11, scale), _pil_font(12, scale)
     for k in range(5):
@@ -383,7 +384,7 @@ def png_cashflow(prep: dict | None, scale: int = 2) -> io.BytesIO:
     return _png_bytes(img)
 
 
-def _png_sens_panel(d, rows, title, ox, pw, T, B, H, gmin, gmax, scale):
+def _png_sens_panel(d: Any, rows: list[dict[str, Any]], title: str, ox: float, pw: float, T: float, B: float, H: float, gmin: float, gmax: float, scale: int) -> None:
     top, bot = T, H - B
     ph = bot - top
     n = len(rows)
@@ -391,7 +392,7 @@ def _png_sens_panel(d, rows, title, ox, pw, T, B, H, gmin, gmax, scale):
     bw = slot * 0.62
     f_t, f_v, f_l = _pil_font(13, scale), _pil_font(10, scale), _pil_font(11, scale)
 
-    def Y(v):
+    def Y(v: float) -> float:
         return top + (1 - (v - gmin) / (gmax - gmin)) * ph
 
     d.text((ox + pw / 2, T - 22 * scale), title, font=f_t, fill=_RGB[INK], anchor="mm")
@@ -415,7 +416,7 @@ def _png_sens_panel(d, rows, title, ox, pw, T, B, H, gmin, gmax, scale):
         d.text((cx, bot + 20 * scale), r["label"], font=f_l, fill=_RGB[MUTED], anchor="ma")
 
 
-def png_sensitivity(prep: dict | None, scale: int = 2) -> io.BytesIO:
+def png_sensitivity(prep: dict[str, Any] | None, scale: int = 2) -> io.BytesIO:
     if not prep:
         return png_placeholder("敏感性分析", scale)
     W, H = 760 * scale, 340 * scale
@@ -437,7 +438,7 @@ def png_sensitivity(prep: dict | None, scale: int = 2) -> io.BytesIO:
     return _png_bytes(img)
 
 
-def png_dimensions(prep: list, scale: int = 2) -> io.BytesIO:
+def png_dimensions(prep: list[dict[str, Any]], scale: int = 2) -> io.BytesIO:
     if not prep:
         return png_placeholder("评分构成", scale)
     W = 760 * scale
