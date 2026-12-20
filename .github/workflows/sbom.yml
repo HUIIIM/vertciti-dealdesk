@@ -33,4 +33,9 @@ jobs:
         with:
           name: dealdesk-sbom
           path: sbom.cdx.json
-          retention-days: 90
+          # REG-229 decision (R&D desk, 2026-12-20): shorten 90 -> 7, no compliance
+          # exception. The SBOM is regenerated deterministically from
+          # requirements.lock.txt, which is pinned in this repo and is the durable
+          # record; the uploaded artifact is a CI byproduct, and this workflow
+          # re-runs on every push to main, so a fresh SBOM is always at hand.
+          retention-days: 7
