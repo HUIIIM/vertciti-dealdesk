@@ -3,7 +3,7 @@
   "private": true,
   "version": "2.1.0",
   "type": "module",
-  "description": "DealDesk v2 前端：TypeScript + React + Vite，vertciti DNA 组件库；构建产物输出到 ../static/app（入库，部署零构建）",
+  "description": "DealDesk v2 \u524d\u7aef\uff1aTypeScript + React + Vite\uff0cvertciti DNA \u7ec4\u4ef6\u5e93\uff1b\u6784\u5efa\u4ea7\u7269\u8f93\u51fa\u5230 ../static/app\uff08\u5165\u5e93\uff0c\u90e8\u7f72\u96f6\u6784\u5efa\uff09",
   "engines": {
     "node": ">=22.12.0"
   },
@@ -39,7 +39,7 @@
     "openapi-typescript": "7.13.0",
     "typescript": "5.9.3",
     "typescript-eslint": "8.71.1",
-    "vite": "8.3.3",
+    "vite": "8.4.4",
     "vitest": "5.0.3"
   },
   "packageManager": "npm@11.21.0",
