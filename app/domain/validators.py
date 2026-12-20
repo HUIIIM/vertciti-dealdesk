@@ -16,6 +16,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Any, Callable
 
 SCHEMA_VERSIONS = {"commercial": "commercial-v1", "residential": "residential-v1"}
 
@@ -25,7 +26,7 @@ FAIL = "fail"
 WARN = "warn"
 
 
-def _f(v):
+def _f(v: Any) -> float | None:
     try:
         x = float(v)
     except (TypeError, ValueError):
@@ -36,7 +37,7 @@ def _f(v):
 # ---------------- 固定字段 schema（按 deal 类型版本化） ----------------
 # type: money=美元金额 | number=数值 | pct_decimal=小数口径比率(0.065=6.5%) |
 #       int=整数 | str=文本 | list_str=文本列表（已知非数值字段） | year=年份
-FIELD_SCHEMA = {
+FIELD_SCHEMA: dict[str, dict[str, dict[str, Any]]] = {
     "commercial": {
         "analysis.purchase_price":   {"type": "money", "label": "购买价格", "required_for_uw": True,
                                       "min": 1000, "max": 50_000_000_000,
@@ -85,11 +86,11 @@ FIELD_SCHEMA = {
 }
 
 
-def validate_schema(deal_type: str, flat: dict, strict_unknown: bool = True) -> list[dict]:
+def validate_schema(deal_type: str, flat: dict[str, Any], strict_unknown: bool = True) -> list[dict[str, Any]]:
     """按 schema 逐字段校验类型/区间。返回 issue 列表。
     strict_unknown=False 时跳过未知字段（供完整 state 过门用：name/land_acres
     等应用字段不在 intake schema 内）。"""
-    issues = []
+    issues: list[dict[str, Any]] = []
     schema = FIELD_SCHEMA.get(deal_type, {})
     now_year = datetime.now().year
     for key, raw in flat.items():
@@ -132,8 +133,8 @@ def validate_schema(deal_type: str, flat: dict, strict_unknown: bool = True) -> 
     return issues
 
 
-def _missing_required(deal_type: str, flat: dict) -> list[dict]:
-    out = []
+def _missing_required(deal_type: str, flat: dict[str, Any]) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
     for key, spec in FIELD_SCHEMA.get(deal_type, {}).items():
         if spec.get("required_for_uw") and (key not in flat or flat[key] in (None, "")):
             out.append({"rule": "schema.missing_required", "severity": WARN, "fields": [key],
@@ -144,8 +145,8 @@ def _missing_required(deal_type: str, flat: dict) -> list[dict]:
 
 # ---------------- 交叉一致性规则 ----------------
 
-def _check_cap_consistency(flat: dict) -> list[dict]:
-    out = []
+def _check_cap_consistency(flat: dict[str, Any]) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
     price = _f(flat.get("analysis.purchase_price"))
     noi = _f(flat.get("analysis.underwritten_noi"))
     cap = _f(flat.get("analysis.market_cap_rate"))
@@ -166,8 +167,8 @@ def _check_cap_consistency(flat: dict) -> list[dict]:
     return out
 
 
-def _check_noi_vs_gross_rent(flat: dict, tenants: list) -> list[dict]:
-    out = []
+def _check_noi_vs_gross_rent(flat: dict[str, Any], tenants: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
     noi = _f(flat.get("analysis.underwritten_noi"))
     if noi is None or not tenants:
         return out
@@ -190,8 +191,8 @@ def _check_noi_vs_gross_rent(flat: dict, tenants: list) -> list[dict]:
     return out
 
 
-def _check_rent_roll_sf(flat: dict, tenants: list) -> list[dict]:
-    out = []
+def _check_rent_roll_sf(flat: dict[str, Any], tenants: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
     rentable = _f(flat.get("property.net_rentable_sf"))
     if rentable is None or rentable <= 0 or not tenants:
         return out
@@ -211,8 +212,8 @@ def _check_rent_roll_sf(flat: dict, tenants: list) -> list[dict]:
     return out
 
 
-def _check_tenant_rent_psf(tenants: list) -> list[dict]:
-    out = []
+def _check_tenant_rent_psf(tenants: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
     for t in tenants or []:
         sf = _f((t or {}).get("sf"))
         r = _f((t or {}).get("monthly_rent"))
@@ -233,8 +234,8 @@ def _check_tenant_rent_psf(tenants: list) -> list[dict]:
     return out
 
 
-def _check_projected_vs_inplace(flat: dict) -> list[dict]:
-    out = []
+def _check_projected_vs_inplace(flat: dict[str, Any]) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
     inp = _f(flat.get("analysis.underwritten_noi"))
     proj = _f(flat.get("analysis.projected_noi"))
     if inp is not None and proj is not None and inp > 0:
@@ -251,8 +252,8 @@ def _check_projected_vs_inplace(flat: dict) -> list[dict]:
     return out
 
 
-def _check_price_sf(flat: dict) -> list[dict]:
-    out = []
+def _check_price_sf(flat: dict[str, Any]) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
     price = _f(flat.get("analysis.purchase_price"))
     sf = _f(flat.get("property.net_rentable_sf"))
     if price and price > 0 and sf and sf > 0:
@@ -265,8 +266,8 @@ def _check_price_sf(flat: dict) -> list[dict]:
     return out
 
 
-def _check_residential(flat: dict) -> list[dict]:
-    out = []
+def _check_residential(flat: dict[str, Any]) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
     price = _f(flat.get("asking_price"))
     rent = _f(flat.get("monthly_rent"))
     if price and price > 0 and rent and rent > 0:
@@ -293,7 +294,7 @@ import re as _re
 def _money_on_lines(text: str, keyword_pat: str, min_v: float = 1000.0) -> list[tuple[float, str]]:
     """只看含关键词的整行，取行内所有 $金额。返回 [(value, 行证据)]。
     按行扫描（而非字符窗口），避免租约表租金被误认成要价。"""
-    out = []
+    out: list[tuple[float, str]] = []
     for ln in text.splitlines():
         if not _re.search(keyword_pat, ln, _re.I):
             continue
@@ -307,7 +308,7 @@ def _money_on_lines(text: str, keyword_pat: str, min_v: float = 1000.0) -> list[
 def _sf_on_lines(text: str) -> list[tuple[float, str]]:
     """面积矛盾检测：只看带 rentable/building/total 等整栋口径词的行，
     租约表行（Suite 101 ... 6,000 SF）不参与，避免误报。"""
-    out = []
+    out: list[tuple[float, str]] = []
     for ln in text.splitlines():
         if not _re.search(r"(?:rentable|nra|building|total|gross|net|可租|建筑面积|总面积)", ln, _re.I):
             continue
@@ -322,7 +323,7 @@ def _sf_on_lines(text: str) -> list[tuple[float, str]]:
 
 def _distinct(values: list[tuple[float, str]], tol: float = 0.10) -> list[tuple[float, list[str]]]:
     """按相对容差聚类，返回 [(代表值, [证据])]。"""
-    groups: list[list] = []
+    groups: list[list[Any]] = []
     for v, ev in values:
         placed = False
         for g in groups:
@@ -335,8 +336,8 @@ def _distinct(values: list[tuple[float, str]], tol: float = 0.10) -> list[tuple[
     return [(g[0], g[1]) for g in groups]
 
 
-def _emit_dup(out: list, key: str, label: str, vals: list[tuple[float, str]],
-              page_of, pages) -> None:
+def _emit_dup(out: list[dict[str, Any]], key: str, label: str, vals: list[tuple[float, str]],
+              page_of: Callable[[str], int | None], pages: list[str] | None) -> None:
     if len(vals) < 2:
         return
     groups = _distinct(vals)
@@ -352,10 +353,10 @@ def _emit_dup(out: list, key: str, label: str, vals: list[tuple[float, str]],
                 "page": page_of(vals[0][1]) if pages else None})
 
 
-def dup_conflict_checks(text: str, pages: list[str] | None = None) -> list[dict]:
+def dup_conflict_checks(text: str, pages: list[str] | None = None) -> list[dict[str, Any]]:
     """同一文档内同一口径出现多个矛盾数值 → fail。
     NOI 按标签分组（在手/预测/未区分），同组内矛盾才算。"""
-    out = []
+    out: list[dict[str, Any]] = []
     if not text or len(text) < 100:
         return out
     page_of = _page_fn(text, pages)
@@ -384,16 +385,16 @@ def dup_conflict_checks(text: str, pages: list[str] | None = None) -> list[dict]
     return out
 
 
-def _page_fn(text: str, pages: list[str] | None):
+def _page_fn(text: str, pages: list[str] | None) -> Callable[[str], int | None]:
     if not pages:
         return lambda _snippet: None
-    bounds = []
+    bounds: list[tuple[int, int]] = []
     off = 0
     for p in pages:
         bounds.append((off, off + len(p)))
         off += len(p) + 1  # join 用 "\n"
 
-    def page_of_snippet(snippet: str):
+    def page_of_snippet(snippet: str) -> int | None:
         if not snippet:
             return None
         probe = snippet.strip("…")[:40]
@@ -414,7 +415,7 @@ def _page_fn(text: str, pages: list[str] | None):
 ZERO_AS_EMPTY_TYPES = {"money", "number", "pct_decimal", "year"}
 
 
-def _normalize_flat(deal_type: str, flat: dict) -> dict:
+def _normalize_flat(deal_type: str, flat: dict[str, Any]) -> dict[str, Any]:
     """扁平字段归一化：去空、零值视为空、小数口径归一。
 
     口径说明：intake 提取的 market_cap_rate 是小数口径（0.065=6.5%）；
@@ -422,7 +423,7 @@ def _normalize_flat(deal_type: str, flat: dict) -> dict:
     这里 >1 即视为百分比数自动折算，避免误拦（此适配为临时兼容，后续可删）。
     """
     schema = FIELD_SCHEMA.get(deal_type, {})
-    out = {}
+    out: dict[str, Any] = {}
     for k, v in flat.items():
         if v is None:
             continue
@@ -444,10 +445,10 @@ def _normalize_flat(deal_type: str, flat: dict) -> dict:
     return out
 
 
-def run_quality_gate(deal_type: str, fields: list[dict] | dict,
-                     tenants: list | None = None,
+def run_quality_gate(deal_type: str, fields: list[dict[str, Any]] | dict[str, Any],
+                     tenants: list[dict[str, Any]] | None = None,
                      raw_text: str = "", pages: list[str] | None = None,
-                     strict_unknown: bool = True) -> dict:
+                     strict_unknown: bool = True) -> dict[str, Any]:
     """运行 intake 数据质量门。
 
     fields: intake 字段列表（每项含 key/value/source/page/confidence）
@@ -455,6 +456,8 @@ def run_quality_gate(deal_type: str, fields: list[dict] | dict,
     返回 gate 报告：status ∈ pass | warn | blocked。
     """
     tenants = tenants or []
+    flat: dict[str, Any]
+    meta: dict[str, Any]
     if isinstance(fields, dict):
         flat = {k: v for k, v in fields.items()}
         meta = {k: {} for k in flat}
@@ -468,7 +471,7 @@ def run_quality_gate(deal_type: str, fields: list[dict] | dict,
                 meta[k] = f
     flat = _normalize_flat(deal_type, flat)
 
-    checks: list[dict] = []
+    checks: list[dict[str, Any]] = []
     checks += validate_schema(deal_type, flat, strict_unknown=strict_unknown)
     checks += _missing_required(deal_type, flat)
     checks += _check_cap_consistency(flat)
@@ -487,12 +490,12 @@ def run_quality_gate(deal_type: str, fields: list[dict] | dict,
     status = "blocked" if fails else ("warn" if warns else "pass")
 
     # 标黄集合：fail/warn 命中的字段
-    flagged = set()
+    flagged: set[str] = set()
     for c in checks:
         for k in c.get("fields") or []:
             flagged.add(k)
     # field_report：每字段来源/页码/置信度 + 低置信标黄
-    field_report = []
+    field_report: list[dict[str, Any]] = []
     for k, v in flat.items():
         m = meta.get(k, {}) or {}
         conf = str(m.get("confidence") or "")
@@ -526,7 +529,7 @@ def run_quality_gate(deal_type: str, fields: list[dict] | dict,
     }
 
 
-def residential_flat_from_score_input(inp: dict | None) -> dict:
+def residential_flat_from_score_input(inp: dict[str, Any] | None) -> dict[str, Any]:
     """住宅打分输入（d.html buildScoreInput 形状）→ 住宅门扁平字段。
 
     price→asking_price、monthly_rent 直通，building_sf/beds/baths/
@@ -534,7 +537,7 @@ def residential_flat_from_score_input(inp: dict | None) -> dict:
     intake schema 内，不进门。供住宅导出前过门复用。
     """
     inp = inp or {}
-    flat = {}
+    flat: dict[str, Any] = {}
     if inp.get("price") not in (None, ""):
         flat["asking_price"] = inp.get("price")
     for k in ("monthly_rent", "building_sf", "beds", "baths", "year_built"):
@@ -543,10 +546,10 @@ def residential_flat_from_score_input(inp: dict | None) -> dict:
     return flat
 
 
-def gate_verdict_for_state(state: dict) -> dict:
+def gate_verdict_for_state(state: dict[str, Any]) -> dict[str, Any]:
     """商业页 state（嵌套）→ 扁平 → 跑门。供报告/Tear Sheet 导出前服务端硬拦。
     state 含应用字段（name/land_acres 等），未知字段不告警（strict_unknown=False）。"""
-    flat = {}
+    flat: dict[str, Any] = {}
     for sec in ("property", "analysis"):
         d = (state or {}).get(sec) or {}
         for k, v in d.items():
