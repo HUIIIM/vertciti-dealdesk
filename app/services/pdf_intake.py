@@ -12,6 +12,7 @@ import os
 import re
 import tempfile
 from datetime import datetime
+from typing import Any
 
 from pypdf import PdfReader
 
@@ -68,7 +69,7 @@ def extract_text(pdf_path: str) -> tuple[str, str]:
     return "\n".join(pages), note
 
 
-def inspect_pdf(pdf_path: str) -> dict:
+def inspect_pdf(pdf_path: str) -> dict[str, Any]:
     """扫描件检测＋逐页文本量检测。
 
     返回页数/文本量/是否扫描件/是否加密，另加逐页口径：
@@ -112,11 +113,11 @@ def inspect_pdf(pdf_path: str) -> dict:
 # 本轮未获取（公网检索被沙箱出口挡），逻辑以高仿真合成双栏件验证，
 # 如实标注。
 
-def _page_fragments(page) -> list[dict]:
+def _page_fragments(page: Any) -> list[dict[str, Any]]:
     """pypdf visitor 采集文本片段及坐标（用户空间 pt，原点左上换算前）。"""
-    frags: list[dict] = []
+    frags: list[dict[str, Any]] = []
 
-    def visitor(text, cm, tm, font_dict, font_size):
+    def visitor(text: Any, cm: Any, tm: Any, font_dict: Any, font_size: Any) -> None:
         if not (text or "").strip():
             return
         x = cm[0] * tm[4] + cm[2] * tm[5] + cm[4]
@@ -131,21 +132,21 @@ def _page_fragments(page) -> list[dict]:
     return frags
 
 
-def _frag_end(f: dict) -> float:
+def _frag_end(f: dict[str, Any]) -> float:
     """片段右缘估算：平均字宽 ≈ 0.52em（拉丁字体经验值，仅用于栏检测）。"""
-    return f["x"] + len(f["text"]) * (f["size"] or 10.0) * 0.52
+    return float(f["x"] + len(f["text"]) * (f["size"] or 10.0) * 0.52)
 
 
-def detect_columns(frags: list[dict], page_width: float) -> dict:
+def detect_columns(frags: list[dict[str, Any]], page_width: float) -> dict[str, Any]:
     """双栏检测：在页面中部找一条「无片段跨越、无片段起始」的竖直空槽。
 
     返回 {columns: 1|2, split_x, interleaved}。interleaved = 内容流顺序
     在两栏间反复跳（≥3 次切换），即朴素提取会交错拼接的高风险信号。"""
-    out = {"columns": 1, "split_x": None, "interleaved": False}
+    out: dict[str, Any] = {"columns": 1, "split_x": None, "interleaved": False}
     if len(frags) < 8 or not page_width or page_width <= 0:
         return out
     lo, hi = page_width * 0.28, page_width * 0.72
-    best = None  # (空槽宽度, 中心x)
+    best: tuple[float, float] | None = None  # (空槽宽度, 中心x)
     c = lo
     while c <= hi:
         band_l, band_r = c - 14, c + 14
@@ -169,11 +170,11 @@ def detect_columns(frags: list[dict], page_width: float) -> dict:
     return out
 
 
-def rebuild_column_major(frags: list[dict], split_x: float) -> str:
+def rebuild_column_major(frags: list[dict[str, Any]], split_x: float) -> str:
     """按栏重排：左栏自上而下、再右栏；栏内按行（y 容差 3.5pt）聚合、行内按 x。"""
     ordered = sorted(frags,
                      key=lambda f: (0 if f["x"] < split_x else 1, -f["y"], f["x"]))
-    lines: list[dict] = []
+    lines: list[dict[str, Any]] = []
     for f in ordered:
         col = 0 if f["x"] < split_x else 1
         if (lines and lines[-1]["col"] == col
@@ -181,7 +182,7 @@ def rebuild_column_major(frags: list[dict], split_x: float) -> str:
             lines[-1]["frags"].append(f)
         else:
             lines.append({"col": col, "y": f["y"], "frags": [f]})
-    out_lines = []
+    out_lines: list[str] = []
     for ln in lines:
         parts = [f["text"].strip() for f in sorted(ln["frags"], key=lambda f: f["x"])]
         line = " ".join(p for p in parts if p)
@@ -190,20 +191,20 @@ def rebuild_column_major(frags: list[dict], split_x: float) -> str:
     return "\n".join(out_lines)
 
 
-def analyze_pdf_layout(pdf_path: str) -> dict:
+def analyze_pdf_layout(pdf_path: str) -> dict[str, Any]:
     """逐页版式分析：{pages: [{page, columns, interleaved, rebuilt_text}]}。
     异常/加密 → {}（上层走原路径，不因版式分析失败拖垮 intake）。"""
     try:
         reader = PdfReader(pdf_path)
         if reader.is_encrypted:
             return {}
-        pages = []
-        multi = []
+        pages: list[dict[str, Any]] = []
+        multi: list[int] = []
         for i, pg in enumerate(reader.pages):
             frags = _page_fragments(pg)
             width = float(pg.mediabox.width) if pg.mediabox else 0.0
             det = detect_columns(frags, width)
-            entry = {"page": i + 1, "columns": det["columns"],
+            entry: dict[str, Any] = {"page": i + 1, "columns": det["columns"],
                      "interleaved": det["interleaved"], "rebuilt_text": None}
             if det["columns"] == 2:
                 multi.append(i + 1)
@@ -214,7 +215,7 @@ def analyze_pdf_layout(pdf_path: str) -> dict:
         return {}
 
 
-def apply_layout_order(pdf_path: str, pages: list[str]) -> tuple[list[str], dict | None]:
+def apply_layout_order(pdf_path: str, pages: list[str]) -> tuple[list[str], dict[str, Any] | None]:
     """多栏页以按栏重排文本替换朴素提取文本（重排字数 ≥ 原文 90% 才采用）；
     检测到多栏但重排不可靠 → 保留原文并在返回 info 里标 uncertain。
     返回 (pages, layout_info|None)；layout_info.notice 为诚实标注文案。"""
@@ -222,7 +223,8 @@ def apply_layout_order(pdf_path: str, pages: list[str]) -> tuple[list[str], dict
     if not info or not info.get("multi_column_pages"):
         return pages, None
     out = list(pages)
-    rebuilt_pages, uncertain = [], []
+    rebuilt_pages: list[int] = []
+    uncertain: list[int] = []
     for entry in info["pages"]:
         if entry["columns"] != 2:
             continue
@@ -233,14 +235,14 @@ def apply_layout_order(pdf_path: str, pages: list[str]) -> tuple[list[str], dict
             rebuilt_pages.append(entry["page"])
         else:
             uncertain.append(entry["page"])
-    notes = []
+    notes: list[str] = []
     if rebuilt_pages:
         notes.append(f"第 {('、'.join(str(p) for p in rebuilt_pages))} 页检测到多栏版式，"
                      "已按栏重排阅读顺序后提取；多栏材料数字易错位，请人工复核关键字段")
     if uncertain:
         notes.append(f"第 {('、'.join(str(p) for p in uncertain))} 页版式复杂（多栏且重排不可靠），"
                      "按原始顺序提取，关键字段务必人工复核")
-    layout = {"multi_column_pages": info["multi_column_pages"],
+    layout: dict[str, Any] = {"multi_column_pages": info["multi_column_pages"],
               "rebuilt_pages": rebuilt_pages, "uncertain_pages": uncertain,
               "notice": "；".join(notes)}
     return out, layout
@@ -260,7 +262,7 @@ class _PageMap:
     """字符偏移 → 页码（1-based），供提取字段标注来源页码。"""
 
     def __init__(self, pages: list[str] | None):
-        self.bounds = []
+        self.bounds: list[tuple[int, int]] = []
         if pages:
             off = 0
             for p in pages:
@@ -275,16 +277,16 @@ class _PageMap:
 
 
 def parse_pdf_text(text: str, filename: str, pages: list[str] | None = None,
-                   source_label: str | None = None) -> dict:
+                   source_label: str | None = None) -> dict[str, Any]:
     """从 PDF 文本抽取字段（全部卖方口径）。pages 可选：用于标注字段来源页码。"""
     at = datetime.now().strftime("%Y-%m-%d %H:%M")
     source = source_label or f"PDF:{filename}"
     pm = _PageMap(pages)
 
-    def F(key, value, display=None, note="", page=None):
+    def F(key: str, value: Any, display: Any = None, note: str = "", page: int | None = None) -> dict[str, Any] | None:
         if value is None:
             return None
-        d = {"key": key, "label": rp.FIELD_LABELS.get(key, key),
+        d: dict[str, Any] = {"key": key, "label": rp.FIELD_LABELS.get(key, key),
                 "value": value, "display": display or str(value),
                 "source": source, "source_url": "",
                 "fetched_at": at, "confidence": "卖方口径",
@@ -294,7 +296,7 @@ def parse_pdf_text(text: str, filename: str, pages: list[str] | None = None,
             d["page"] = page
         return d
 
-    fields = []
+    fields: list[Any] = []
     price = rp._money_near(text, r"(?:price|asking|list price|for sale|\bsale\b|售价|价格)")
     if price:
         fields.append(F("asking_price", price, f"${price:,.0f}",
@@ -316,11 +318,11 @@ def parse_pdf_text(text: str, filename: str, pages: list[str] | None = None,
     rent_m = re.search(r"(?:rent|租金)[^\$]{0,30}\$\s*([\d,]+)", text, re.I)
     if rent_m and rp._num(rent_m.group(1)):
         v = rp._num(rent_m.group(1))
-        if v < 100000:  # 过大则疑似年租金/总价，不采
+        if v is not None and v < 100000:  # 过大则疑似年租金/总价，不采
             fields.append(F("monthly_rent", v, f"${v:,.0f}/月", note="卖方声称租金",
                             page=pm.page_of(rent_m.start())))
     # 卖方话术要点：含 $/%/关键词的行
-    points = []
+    points: list[str] = []
     for line in re.split(r"(?<=[.!?;])\s+|\n", text):
         line = line.strip()
         if 10 < len(line) <= 140 and (
@@ -344,7 +346,7 @@ def parse_pdf_text(text: str, filename: str, pages: list[str] | None = None,
 
 
 def parse_commercial_pdf_text(text: str, filename: str, pages: list[str] | None = None,
-                              source_label: str | None = None) -> dict:
+                              source_label: str | None = None) -> dict[str, Any]:
     """商业 OM / flyer → 商业核保字段（全部卖方口径、待验证）。
 
     pages 可选：用于标注字段来源页码（数据质量门 field_report 用）。
@@ -354,10 +356,10 @@ def parse_commercial_pdf_text(text: str, filename: str, pages: list[str] | None 
     source = source_label or f"PDF:{filename}"
     pm = _PageMap(pages)
 
-    def F(key, value, display=None, note="", page=None):
+    def F(key: str, value: Any, display: Any = None, note: str = "", page: int | None = None) -> dict[str, Any] | None:
         if value is None:
             return None
-        d = {"key": key, "label": rp.FIELD_LABELS.get(key, key),
+        d: dict[str, Any] = {"key": key, "label": rp.FIELD_LABELS.get(key, key),
                 "value": value, "display": display or str(value),
                 "source": source, "source_url": "",
                 "fetched_at": at, "confidence": "卖方口径",
@@ -367,7 +369,7 @@ def parse_commercial_pdf_text(text: str, filename: str, pages: list[str] | None 
             d["page"] = page
         return d
 
-    fields = []
+    fields: list[Any] = []
     # ---- 价格 ----
     price = rp._money_near(text, r"(?:price|asking|list price|for sale|\bsale\b|offering price|售价|价格|要价)")
     if price:
@@ -377,7 +379,7 @@ def parse_commercial_pdf_text(text: str, filename: str, pages: list[str] | None 
     sf_m = re.search(r"(?<![\d,])([\d,]+)[ \t]*(?:sq\.?[ \t]*ft|sqft|square[ \t]*feet|\bSF\b)(?![A-Za-z])", text, re.I)
     if sf_m and rp._num(sf_m.group(1)):
         v = rp._num(sf_m.group(1))
-        if 500 < v < 10000000:
+        if v is not None and 500 < v < 10000000:
             fields.append(F("property.net_rentable_sf", v, f"{v:,.0f} SF",
                             page=pm.page_of(sf_m.start())))
     # ---- NOI ----
@@ -432,7 +434,7 @@ def parse_commercial_pdf_text(text: str, filename: str, pages: list[str] | None 
                             page=pm.page_of(tm.start())))
             break
     # ---- 租户（租约表行：Suite + 租户名 + SF + 租金）----
-    tenants = []
+    tenants: list[dict[str, Any]] = []
     for m in re.finditer(
         r"(?:Suite|Unit)\s*([A-Za-z0-9\-]{1,20})\s+([A-Za-z0-9\s&.,'\-]{2,40}?)\s+([\d,]+)\s*(?:SF|sq\.?\s*ft)?\s+\$\s*([\d,]+)",
         text):
@@ -453,14 +455,14 @@ def parse_commercial_pdf_text(text: str, filename: str, pages: list[str] | None 
             "claim_notice": f"以下全部数字为{CLAIM_LABEL}，须独立验证后方可用于估值/打分"}
 
 
-def _scanned_needs_ocr(mode: str, filename: str, info: dict,
-                       extra: dict | None = None) -> dict:
+def _scanned_needs_ocr(mode: str, filename: str, info: dict[str, Any],
+                       extra: dict[str, Any] | None = None) -> dict[str, Any]:
     """扫描件无文本层时的结构化返回：前端据 needs_ocr 走浏览器端 OCR。
 
     绝不假装已提取：fields 为空、error 明示原因，并带机器可读标志
     （needs_ocr / error_code），前端渲染页面为图后 OCR 再回传文本。
     """
-    d = {"mode": mode, "filename": filename, "fields": [], "tenants": [],
+    d: dict[str, Any] = {"mode": mode, "filename": filename, "fields": [], "tenants": [],
          "error": ("PDF 为扫描件（无文本层，共 "
                    f"{info.get('page_count', 0)} 页、仅提取到 "
                    f"{info.get('text_chars', 0)} 字符），需先 OCR 再提取；"
@@ -559,7 +561,7 @@ def merge_ocr_pages(pages: list[str], ocr_by_page: dict[int, str]) -> tuple[list
     return merged, sorted(applied)
 
 
-def _mark_ocr_fields(d: dict, ocr_pages: set[int], filename: str) -> None:
+def _mark_ocr_fields(d: dict[str, Any], ocr_pages: set[int], filename: str) -> None:
     """来源逐字段标 OCR 口径：落在 OCR 页的字段，来源改标「扫描页OCR:<文件名>」
     并加 extraction_method=ocr；文本层页字段保持原来源（逐页标注靠 page 字段）。"""
     if not ocr_pages:
@@ -576,7 +578,7 @@ def _mark_ocr_fields(d: dict, ocr_pages: set[int], filename: str) -> None:
 
 
 def _parse_merged(filename: str, merged_pages: list[str], ocr_pages: list[int],
-                  commercial: bool, engine: str, layout: dict | None = None) -> dict:
+                  commercial: bool, engine: str, layout: dict[str, Any] | None = None) -> dict[str, Any]:
     """合并后逐页文本 → 走对应抽取引擎 + 质量门，字段逐页归属、
     OCR 页字段标 OCR 来源。"""
     from app.domain import validators
@@ -608,8 +610,8 @@ def _parse_merged(filename: str, merged_pages: list[str], ocr_pages: list[int],
     return d
 
 
-def _run_mixed_pdf_upload(saved_path: str, filename: str, info: dict,
-                          commercial: bool) -> dict:
+def _run_mixed_pdf_upload(saved_path: str, filename: str, info: dict[str, Any],
+                          commercial: bool) -> dict[str, Any]:
     """混合型 PDF 上传处理。
 
     先试服务端逐页 OCR（有 tesseract 时直接闭环）；否则文本层页先提取、
@@ -655,7 +657,7 @@ def _run_mixed_pdf_upload(saved_path: str, filename: str, info: dict,
     return d
 
 
-def run_commercial_pdf_upload(saved_path: str, filename: str) -> dict:
+def run_commercial_pdf_upload(saved_path: str, filename: str) -> dict[str, Any]:
     from app.domain import validators
     info = inspect_pdf(saved_path)
     if info["note"]:
@@ -690,7 +692,7 @@ def run_commercial_pdf_upload(saved_path: str, filename: str) -> dict:
 
 
 def run_commercial_pdf_ocr_text(text: str, filename: str = "scanned.pdf",
-                                engine: str = "browser-tesseract") -> dict:
+                                engine: str = "browser-tesseract") -> dict[str, Any]:
     """扫描版 PDF OCR 文本 intake。
 
     扫描 PDF 经 OCR（浏览器端 pdf.js 渲染 + Tesseract.js，或服务端
@@ -723,7 +725,7 @@ def run_commercial_pdf_ocr_text(text: str, filename: str = "scanned.pdf",
 
 
 def run_pdf_ocr_text(text: str, filename: str = "scanned.pdf",
-                     engine: str = "browser-tesseract") -> dict:
+                     engine: str = "browser-tesseract") -> dict[str, Any]:
     """住宅扫描版 PDF OCR 文本 intake。
 
     与商业路共用 OCR 口径标注：来源"扫描PDF OCR:<文件名>"、
@@ -755,8 +757,8 @@ def run_pdf_ocr_text(text: str, filename: str = "scanned.pdf",
     return d
 
 
-def _run_pdf_ocr_pages(page_texts, ocr_pages, filename: str,
-                       engine: str, commercial: bool, layout: dict | None = None) -> dict:
+def _run_pdf_ocr_pages(page_texts: Any, ocr_pages: Any, filename: str,
+                       engine: str, commercial: bool, layout: dict[str, Any] | None = None) -> dict[str, Any]:
     """混合型 PDF 浏览器逐页 OCR 合并。
 
     page_texts = 上传时服务端提取的文本层逐页文本（响应回传，无状态）；
@@ -794,21 +796,21 @@ def _run_pdf_ocr_pages(page_texts, ocr_pages, filename: str,
     return d
 
 
-def run_commercial_pdf_ocr_pages(page_texts, ocr_pages, filename: str = "mixed.pdf",
+def run_commercial_pdf_ocr_pages(page_texts: Any, ocr_pages: Any, filename: str = "mixed.pdf",
                                  engine: str = "browser-tesseract",
-                                 layout: dict | None = None) -> dict:
+                                 layout: dict[str, Any] | None = None) -> dict[str, Any]:
     """商业路混合型 PDF 逐页 OCR 合并入口（端点 pdf-ocr-pages 背后）。"""
     return _run_pdf_ocr_pages(page_texts, ocr_pages, filename, engine, True, layout)
 
 
-def run_residential_pdf_ocr_pages(page_texts, ocr_pages, filename: str = "mixed.pdf",
+def run_residential_pdf_ocr_pages(page_texts: Any, ocr_pages: Any, filename: str = "mixed.pdf",
                                   engine: str = "browser-tesseract",
-                                  layout: dict | None = None) -> dict:
+                                  layout: dict[str, Any] | None = None) -> dict[str, Any]:
     """住宅路混合型 PDF 逐页 OCR 合并入口（端点 pdf-ocr-pages 背后）。"""
     return _run_pdf_ocr_pages(page_texts, ocr_pages, filename, engine, False, layout)
 
 
-def run_commercial_text_upload(text: str) -> dict:
+def run_commercial_text_upload(text: str) -> dict[str, Any]:
     """商业粘贴文本 intake：粘贴 OM/flyer 文本 → 结构化字段。
 
     与 PDF intake 共用同一抽取引擎（parse_commercial_pdf_text），抽取逻辑
@@ -830,7 +832,7 @@ def run_commercial_text_upload(text: str) -> dict:
     return d
 
 
-def run_pdf_upload(saved_path: str, filename: str) -> dict:
+def run_pdf_upload(saved_path: str, filename: str) -> dict[str, Any]:
     from app.domain import validators
     info = inspect_pdf(saved_path)
     if info["note"]:
@@ -871,7 +873,7 @@ IMAGE_CLAIM_NOTICE = ("以下全部数字为截图 OCR 提取、卖方材料口�
 
 
 def run_commercial_image_ocr_text(text: str, filename: str = "screenshot.png",
-                                  engine: str = "browser-tesseract") -> dict:
+                                  engine: str = "browser-tesseract") -> dict[str, Any]:
     """商业截图 OCR 文本 intake。
 
     截图先经 OCR（浏览器端 Tesseract.js，或服务端 tesseract 若可用）转文本，
@@ -903,7 +905,7 @@ def run_commercial_image_ocr_text(text: str, filename: str = "screenshot.png",
 
 
 def run_residential_image_ocr_text(text: str, filename: str = "screenshot.png",
-                                   engine: str = "browser-tesseract") -> dict:
+                                   engine: str = "browser-tesseract") -> dict[str, Any]:
     """住宅截图 OCR 文本 intake。
 
     住宅截图此前只有 pending 队列视觉提取一条路，无同步 OCR 文本路；
@@ -976,7 +978,7 @@ def extract_text_from_image_bytes(data: bytes) -> tuple[str, str]:
         return "", f"服务端 OCR 异常：{str(e)[:150]}"
 
 
-def run_commercial_image_upload(data: bytes, filename: str) -> dict:
+def run_commercial_image_upload(data: bytes, filename: str) -> dict[str, Any]:
     """服务端直传图片 intake：OCR 成功走 OCR 文本链路；无引擎返回明确 error_code。"""
     at = datetime.now().strftime("%Y-%m-%d %H:%M")
     fname = (filename or "screenshot.png").strip() or "screenshot.png"
