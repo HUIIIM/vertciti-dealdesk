@@ -9,6 +9,7 @@ import json
 import os
 import sqlite3
 import time
+from typing import Any
 
 from sqlalchemy import delete, select, update
 
@@ -36,30 +37,30 @@ def init_db() -> None:
     ensure_migrated()
 
 
-def _uw_dict(r: LegacyUwProject) -> dict:
+def _uw_dict(r: LegacyUwProject) -> dict[str, Any]:
     return {"id": r.id, "name": r.name, "created_at": r.created_at, "updated_at": r.updated_at,
             "input": json.loads(r.input_json)}
 
 
-def _proj_dict(r: LegacyProject) -> dict:
+def _proj_dict(r: LegacyProject) -> dict[str, Any]:
     return {"id": r.id, "track": r.track, "name": r.name, "address": r.address,
             "created_at": r.created_at, "updated_at": r.updated_at,
             "input": json.loads(r.input_json), "score": json.loads(r.score_json)}
 
 
-def list_uw_projects() -> list[dict]:
+def list_uw_projects() -> list[dict[str, Any]]:
     with session_scope() as s:
         rows = s.scalars(select(LegacyUwProject).order_by(LegacyUwProject.updated_at.desc())).all()
         return [_uw_dict(r) for r in rows]
 
 
-def get_uw_project(pid: int) -> dict | None:
+def get_uw_project(pid: int) -> dict[str, Any] | None:
     with session_scope() as s:
         r = s.get(LegacyUwProject, pid)
         return _uw_dict(r) if r else None
 
 
-def create_uw_project(name: str, input_data: dict) -> dict:
+def create_uw_project(name: str, input_data: dict[str, Any]) -> dict[str, Any]:
     now = time.time()
     with session_scope() as s:
         r = LegacyUwProject(name=name, input_json=json.dumps(input_data or {}), created_at=now, updated_at=now,
@@ -70,7 +71,7 @@ def create_uw_project(name: str, input_data: dict) -> dict:
     return get_uw_project(pid)  # type: ignore[return-value]
 
 
-def update_uw_project(pid: int, name: str, input_data: dict) -> dict | None:
+def update_uw_project(pid: int, name: str, input_data: dict[str, Any]) -> dict[str, Any] | None:
     now = time.time()
     with session_scope() as s:
         res = s.execute(update(LegacyUwProject).where(LegacyUwProject.id == pid)
@@ -83,10 +84,10 @@ def update_uw_project(pid: int, name: str, input_data: dict) -> dict | None:
 def delete_uw_project(pid: int) -> bool:
     with session_scope() as s:
         res = s.execute(delete(LegacyUwProject).where(LegacyUwProject.id == pid))
-        return res.rowcount > 0  # type: ignore[attr-defined]
+        return bool(res.rowcount > 0)  # type: ignore[attr-defined]
 
 
-def list_projects(track: str | None = None) -> list[dict]:
+def list_projects(track: str | None = None) -> list[dict[str, Any]]:
     with session_scope() as s:
         q = select(LegacyProject).order_by(LegacyProject.updated_at.desc())
         if track:
@@ -94,13 +95,13 @@ def list_projects(track: str | None = None) -> list[dict]:
         return [_proj_dict(r) for r in s.scalars(q).all()]
 
 
-def get_project(pid: int) -> dict | None:
+def get_project(pid: int) -> dict[str, Any] | None:
     with session_scope() as s:
         r = s.get(LegacyProject, pid)
         return _proj_dict(r) if r else None
 
 
-def create_project(track: str, name: str, address: str, input_data: dict, score: dict) -> dict:
+def create_project(track: str, name: str, address: str, input_data: dict[str, Any], score: dict[str, Any]) -> dict[str, Any]:
     now = time.time()
     with session_scope() as s:
         r = LegacyProject(track=track, name=name, address=address,
@@ -113,7 +114,7 @@ def create_project(track: str, name: str, address: str, input_data: dict, score:
     return get_project(pid)  # type: ignore[return-value]
 
 
-def update_project(pid: int, name: str, address: str, input_data: dict, score: dict) -> dict | None:
+def update_project(pid: int, name: str, address: str, input_data: dict[str, Any], score: dict[str, Any]) -> dict[str, Any] | None:
     now = time.time()
     with session_scope() as s:
         res = s.execute(update(LegacyProject).where(LegacyProject.id == pid).values(
@@ -127,4 +128,4 @@ def update_project(pid: int, name: str, address: str, input_data: dict, score: d
 def delete_project(pid: int) -> bool:
     with session_scope() as s:
         res = s.execute(delete(LegacyProject).where(LegacyProject.id == pid))
-        return res.rowcount > 0  # type: ignore[attr-defined]
+        return bool(res.rowcount > 0)  # type: ignore[attr-defined]

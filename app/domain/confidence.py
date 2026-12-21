@@ -22,6 +22,7 @@
 from __future__ import annotations
 
 from datetime import date
+from typing import Any
 
 WEIGHTS = {
     "comps_nq": 25,   # comps 数量与质量
@@ -61,7 +62,7 @@ def _t(lang: str, zh: str, en: str) -> str:
     return en if lang == "en" else zh
 
 
-def _months_ago(sale_date) -> float | None:
+def _months_ago(sale_date: object) -> float | None:
     if not sale_date:
         return None
     try:
@@ -72,7 +73,7 @@ def _months_ago(sale_date) -> float | None:
         return None
 
 
-def _score_comps_nq(comps: list, lang: str = "zh") -> tuple[float, str]:
+def _score_comps_nq(comps: list[dict[str, Any]], lang: str = "zh") -> tuple[float, str]:
     n = len(comps or [])
     if n >= 5:
         s = 100.0
@@ -94,7 +95,8 @@ def _score_comps_nq(comps: list, lang: str = "zh") -> tuple[float, str]:
     return s, note
 
 
-def _score_timeliness(comps: list, override: float | None, lang: str = "zh") -> tuple[float, str]:
+def _score_timeliness(comps: list[dict[str, Any]], override: float | None, lang: str = "zh") -> tuple[float, str]:
+    avg_m: float | None
     if override is not None:
         avg_m = override
     else:
@@ -113,7 +115,7 @@ def _score_timeliness(comps: list, override: float | None, lang: str = "zh") -> 
                     f"Average {avg_m:.0f} months (>24 months — weak as primary comps)")
 
 
-def _score_geo(comps: list, override: float | None, lang: str = "zh") -> tuple[float, str]:
+def _score_geo(comps: list[dict[str, Any]], override: float | None, lang: str = "zh") -> tuple[float, str]:
     if override is not None:
         return max(0.0, min(100.0, float(override))), _t(lang, "用户/规则给定匹配度", "Match score supplied by user/rules")
     if not comps:
@@ -137,7 +139,7 @@ def _score_geo(comps: list, override: float | None, lang: str = "zh") -> tuple[f
     return s, _t(lang, f"平均 {avg_d:.1f} 英里", f"Average {avg_d:.1f} mi")
 
 
-def _score_noi_q(evidence: dict, lang: str = "zh") -> tuple[float, str]:
+def _score_noi_q(evidence: dict[str, Any], lang: str = "zh") -> tuple[float, str]:
     kind = (evidence or {}).get("noi_evidence", "none")
     if lang == "en":
         table_en = {
@@ -161,7 +163,7 @@ def _score_noi_q(evidence: dict, lang: str = "zh") -> tuple[float, str]:
     return table.get(kind, table["none"])
 
 
-def _score_cap_e(evidence: dict, lang: str = "zh") -> tuple[float, str]:
+def _score_cap_e(evidence: dict[str, Any], lang: str = "zh") -> tuple[float, str]:
     kind = (evidence or {}).get("cap_evidence", "none")
     n = int((evidence or {}).get("cap_pull_count") or 0)
     if kind == "market_pull":
@@ -175,11 +177,11 @@ def _score_cap_e(evidence: dict, lang: str = "zh") -> tuple[float, str]:
     return 0.0, _t(lang, "无 cap 证据", "No cap evidence")
 
 
-def _score_recon(evidence: dict, lang: str = "zh") -> tuple[float, str]:
+def _score_recon(evidence: dict[str, Any], lang: str = "zh") -> tuple[float, str]:
     methods = (evidence or {}).get("methods")
     if not methods:
         return 40.0, _t(lang, "三法未独立成区间（单法）", "Approaches not independently ranged (single method)")
-    centers = []
+    centers: list[float] = []
     for v in methods.values():
         if v and len(v) == 2 and v[0] and v[1]:
             centers.append((float(v[0]) + float(v[1])) / 2)
@@ -197,8 +199,8 @@ def _score_recon(evidence: dict, lang: str = "zh") -> tuple[float, str]:
     return 15.0, _t(lang, f"三法严重分歧（{div * 100:.0f}%）", f"Severe divergence ({div * 100:.0f}%)")
 
 
-def compute(track: str, comps: list | None = None, evidence: dict | None = None,
-            lang: str = "zh") -> dict:
+def compute(track: str, comps: list[dict[str, Any]] | None = None, evidence: dict[str, Any] | None = None,
+            lang: str = "zh") -> dict[str, Any]:
     """公开公式：score = Σ(因子分 × 权重) / 100."""
     if track not in ("residential", "commercial"):
         raise ValueError(f"unknown track: {track}")
@@ -213,7 +215,7 @@ def compute(track: str, comps: list | None = None, evidence: dict | None = None,
         "recon": _score_recon(ev, lang),
     }
     _labels = FACTOR_LABELS_EN if lang == "en" else FACTOR_LABELS
-    factors = {}
+    factors: dict[str, Any] = {}
     total = 0.0
     for name, w in WEIGHTS.items():
         s, note = raw[name]

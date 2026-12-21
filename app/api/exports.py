@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import date
+from typing import Any
 
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import Response
@@ -25,7 +26,7 @@ router = APIRouter(tags=["documents"])
 
 
 @router.post("/api/uw/report")
-def uw_report(payload: dict):
+def uw_report(payload: dict[str, Any]) -> Response:
     """商业核保报告导出：当前（未保存也行）输入 -> 经典版/增强版 PDF。
     variant: classic（Manny Khoshbin 模板版式）| enhanced（DealDesk 增强版：
     DSCR/IRR/盈亏平衡/持有退出）。
@@ -51,7 +52,7 @@ def uw_report(payload: dict):
 
 
 @router.post("/api/uw/tearsheet")
-def uw_tearsheet(payload: dict):
+def uw_tearsheet(payload: dict[str, Any]) -> Response:
     """一键 Tear Sheet：当前（未保存也行）输入 → 投资一页纸 PDF。
 
     关键字段（价格/NOI/cap rate/全口径现金需求/月供/DSCR）＋ 3 条 highlights ＋
@@ -80,7 +81,7 @@ def uw_tearsheet(payload: dict):
 
 
 @router.post("/api/uw/report/xlsx")
-def uw_report_xlsx(payload: dict):
+def uw_report_xlsx(payload: dict[str, Any]) -> Response:
     """商业核保明细 Excel：总览/现金流/comps/假设；DSCR/IRR 用原生公式.
 
     Phase 5 第二轮 item 6：DSCR 分子用银行口径 NOI（前端经 compute-plus 算好传入，
@@ -117,7 +118,7 @@ def uw_report_xlsx(payload: dict):
 
 
 @router.post("/api/memo/pdf")
-def memo_pdf(req: _MemoReq):
+def memo_pdf(req: _MemoReq) -> Response:
     """投资备忘录 PDF（不入库）：住宅走 pdf_report 模板，商业走 pdf_uw 增强版.
 
     P0-8：接到当前 deal 真实数据（verdict/KPI/comps/假设）；商业用 uw_input
@@ -195,7 +196,7 @@ def memo_pdf(req: _MemoReq):
 
 
 @router.post("/api/res/report/xlsx")
-def res_report_xlsx(req: _ResXlsxReq):
+def res_report_xlsx(req: _ResXlsxReq) -> Response:
     """住宅核保明细 Excel：总览/现金流/comps/假设."""
     from urllib.parse import quote
     # 导出前过门（gate_fields 显式送达才拦，blocked → 422）

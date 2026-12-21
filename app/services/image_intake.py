@@ -11,6 +11,7 @@ import os
 import re
 import uuid
 from datetime import datetime
+from typing import Any, cast
 
 from app.paths import REPO_ROOT
 
@@ -29,7 +30,7 @@ def _now() -> str:
     return datetime.now().strftime("%Y-%m-%d %H:%M")
 
 
-def save_screenshot(data: bytes, filename: str) -> dict:
+def save_screenshot(data: bytes, filename: str) -> dict[str, Any]:
     """校验并保存截图，返回任务信息。"""
     name = (filename or "screenshot.png").strip()
     ext = os.path.splitext(name)[1].lower()
@@ -55,7 +56,7 @@ def save_screenshot(data: bytes, filename: str) -> dict:
     img_path = os.path.join(task_dir, safe)
     with open(img_path, "wb") as f:
         f.write(data)
-    manifest = {
+    manifest: dict[str, Any] = {
         "task_id": task_id,
         "original_name": name,
         "saved_name": safe,
@@ -70,22 +71,22 @@ def save_screenshot(data: bytes, filename: str) -> dict:
             "message": "已收到截图，提取排队中"}
 
 
-def _read_manifest(task_dir: str) -> dict | None:
+def _read_manifest(task_dir: str) -> dict[str, Any] | None:
     mp = os.path.join(task_dir, "manifest.json")
     if not os.path.isfile(mp):
         return None
     try:
         with open(mp, encoding="utf-8") as f:
-            return json.load(f)
+            return cast(dict[str, Any], json.load(f))
     except Exception:
         return None
 
 
-def list_tasks() -> list[dict]:
+def list_tasks() -> list[dict[str, Any]]:
     """列出截图任务（pending/done/failed）。"""
     if not os.path.isdir(PENDING_DIR):
         return []
-    out = []
+    out: list[dict[str, Any]] = []
     for task_id in sorted(os.listdir(PENDING_DIR)):
         if not re.fullmatch(r"[0-9a-f]{32}", task_id):
             continue
@@ -108,7 +109,7 @@ def list_tasks() -> list[dict]:
     return out
 
 
-def infer_deal_type(fields: list, tenants: list | None = None) -> str:
+def infer_deal_type(fields: list[Any], tenants: list[Any] | None = None) -> str:
     """截图提取结果的 deal 类型推断。
 
     带租户表或商业键（analysis.*/property.*）→ commercial；其余
@@ -122,7 +123,7 @@ def infer_deal_type(fields: list, tenants: list | None = None) -> str:
     return "residential"
 
 
-def attach_quality_gate(d: dict) -> dict:
+def attach_quality_gate(d: dict[str, Any]) -> dict[str, Any]:
     """截图视觉提取结果附数据质量门。
 
     此前 pending 队列的视觉提取结果（extracted.json）原样返回、无
@@ -146,7 +147,7 @@ def attach_quality_gate(d: dict) -> dict:
     return d
 
 
-def get_extracted(task_id: str) -> dict:
+def get_extracted(task_id: str) -> dict[str, Any]:
     """读取某任务的提取结果；防目录穿越。取回时附 quality_gate。"""
     if not re.fullmatch(r"[0-9a-f]{32}", task_id or ""):
         raise ValueError("非法 task_id")
@@ -201,7 +202,7 @@ def get_original(task_id: str) -> tuple[bytes, str]:
         return f.read(), content_type
 
 
-def save_extracted(task_id: str, payload) -> dict:
+def save_extracted(task_id: str, payload: Any) -> dict[str, Any]:
     """回写视觉提取结果 extracted.json（原子写、幂等覆盖、不改 manifest）。
 
     契约（与 get_extracted 消费面＋现行 intake 夹具对平）：payload 须为
