@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import html
 from datetime import datetime
+from typing import Any
 
 from app.core import brand
 from app.domain import report_narrative, sensitivity
@@ -14,16 +15,16 @@ GRADE_LABELS = {"A": "A 档（日报头条）", "B": "B 档（日报收录）", 
                 "D": "D 档（<50 分）", "否决": "一票否决"}
 
 
-def _pct(x, digits=1):
+def _pct(x: float | None, digits: int = 1) -> str:
     return "—" if x is None else f"{x*100:.{digits}f}%"
 
 
-def _money(x):
+def _money(x: float | None) -> str:
     # Phase 5 第六轮微修复 #8（newbie）：负号放 $ 前面（-$7,585），不许 $-7,585
     return "—" if x is None else ("-$" + f"{abs(x):,.0f}" if x < 0 else f"${x:,.0f}")
 
 
-def render(project: dict) -> str:
+def render(project: dict[str, Any]) -> str:
     p = project
     s = p["score"]
     m = s["metrics"]
@@ -31,7 +32,7 @@ def render(project: dict) -> str:
     now = datetime.now().strftime("%Y-%m-%d %H:%M")
     grade = s["grade"]
 
-    def row(k, v):
+    def row(k: str, v: Any) -> str:
         return f"<tr><th>{html.escape(k)}</th><td>{v}</td></tr>"
 
     if track == "residential":
