@@ -10,6 +10,7 @@ DSCR / IRR / Equity Multiple 用 Excel 原生公式（改假设可重算），
 from __future__ import annotations
 
 import io
+from typing import Any
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -50,7 +51,7 @@ THIN = Side(style="thin", color=brand.LINE[1:])
 BORDER = Border(left=THIN, right=THIN, top=THIN, bottom=THIN)
 
 
-def _hdr(ws, row, cols):
+def _hdr(ws: Any, row: int, cols: Any) -> None:
     for c, text in enumerate(cols, start=1):
         cell = ws.cell(row=row, column=c, value=text)
         cell.font = HDR_FONT
@@ -58,7 +59,7 @@ def _hdr(ws, row, cols):
         cell.border = BORDER
 
 
-def _row(ws, row, a, b=None, c=None, fmt_b=None, bold_a=False, fill=None):
+def _row(ws: Any, row: int, a: Any, b: Any = None, c: Any = None, fmt_b: Any = None, bold_a: bool = False, fill: Any = None) -> None:
     ca = ws.cell(row=row, column=1, value=a)
     ca.font = Font(name="Microsoft YaHei", size=11, bold=bold_a)
     if fill:
@@ -71,7 +72,7 @@ def _row(ws, row, a, b=None, c=None, fmt_b=None, bold_a=False, fill=None):
         cell.border = BORDER
 
 
-def _section(ws, row, title):
+def _section(ws: Any, row: int, title: str) -> int:
     ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=3)
     cell = ws.cell(row=row, column=1, value=title)
     cell.font = SUB_FONT
@@ -79,7 +80,7 @@ def _section(ws, row, title):
     return row + 1
 
 
-def _f(x, default=0.0) -> float:
+def _f(x: Any, default: float = 0.0) -> float:
     try:
         v = float(x)
         if v != v or v in (float("inf"), float("-inf")):
@@ -89,7 +90,7 @@ def _f(x, default=0.0) -> float:
         return default
 
 
-def _assump_val(k, v):
+def _assump_val(k: Any, v: Any) -> Any:
     """假设值中文化：英文内部值→中文（与 PDF 同源；数值原样返回）.
 
     Phase 5 第三轮 D10：Excel 假设 sheet 曾泄露英文 raw 值（structure="standard"、
@@ -100,8 +101,8 @@ def _assump_val(k, v):
     return _ASSUMP_VALUE_LABELS.get(str(k), {}).get(str(v), v)
 
 
-def build_uw_xlsx(result: dict, inputs: dict, comps: list | None = None,
-                  meta: dict | None = None) -> bytes:
+def build_uw_xlsx(result: dict[str, Any], inputs: dict[str, Any], comps: list[dict[str, Any]] | None = None,
+                  meta: dict[str, Any] | None = None) -> bytes:
     """result=uw_commercial.compute_all() 输出；inputs=原始输入；返回 xlsx bytes."""
     meta = meta or {}
     # Phase 5 第三轮 A3：无 rent roll 时 RR 依赖指标一律"待 rent roll"，
@@ -367,7 +368,7 @@ def build_uw_xlsx(result: dict, inputs: dict, comps: list | None = None,
     return buf.getvalue()
 
 
-def _build_sensitivity_sheet(wb, result: dict, inputs: dict) -> None:
+def _build_sensitivity_sheet(wb: Any, result: dict[str, Any], inputs: dict[str, Any]) -> None:
     """P0-5 商业二维敏感性矩阵（对标 ARGUS）：退出 cap × 租金增长率 → IRR / EM。
 
     自包含 sheet：顶部黄色格为可改输入（基准退出 cap / 基准增长率 /
@@ -407,7 +408,7 @@ def _build_sensitivity_sheet(wb, result: dict, inputs: dict) -> None:
     ws["A1"].fill = HDR_FILL
     ws["A1"].alignment = Alignment(horizontal="center")
 
-    def _inrow(r, label, val, fmt, note):
+    def _inrow(r: int, label: str, val: Any, fmt: str | None, note: str) -> None:
         ws.cell(row=r, column=1, value=label).font = BODY_FONT
         c = ws.cell(row=r, column=2, value=val)
         c.font = INPUT_FONT
@@ -513,9 +514,9 @@ def _build_sensitivity_sheet(wb, result: dict, inputs: dict) -> None:
         ws.column_dimensions[_gcl(col)].width = w
 
 
-def build_res_xlsx(score: dict, inputs: dict, address: str,
-                   verdict: dict | None = None, confidence: dict | None = None,
-                   comps: list | None = None) -> bytes:
+def build_res_xlsx(score: dict[str, Any], inputs: dict[str, Any], address: str,
+                   verdict: dict[str, Any] | None = None, confidence: dict[str, Any] | None = None,
+                   comps: list[dict[str, Any]] | None = None) -> bytes:
     """住宅核保明细 Excel：总览 / 现金流 / comps / 假设."""
     m = (score or {}).get("metrics") or {}
     wb = Workbook()
@@ -584,7 +585,7 @@ def build_res_xlsx(score: dict, inputs: dict, address: str,
     _hdr(cp, 1, ["地址", "成交日", "成交价 $", "面积 SF", "$/SF", "来源"])
     r = 2
     # Phase 5 第七轮 R10（remote）：重复 comps 标注（检测键与 PDF/商业版同源）
-    _dup_addrs = _comp_dup_set(comps)
+    _dup_addrs = _comp_dup_set(comps or [])
     for c in (comps or []):
         _addr = c.get("address", "")
         if _comp_dup_key(c) in _dup_addrs:
