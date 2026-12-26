@@ -14,6 +14,8 @@ from __future__ import annotations
 
 import io
 import math
+from collections.abc import Callable
+from typing import Any
 import os
 from datetime import datetime
 from zoneinfo import ZoneInfo
@@ -79,7 +81,7 @@ EN_FG = HexColor(brand.INK)
 
 # ---------------------------------------------------------------- 假设标签
 # Phase 5 第二轮 item 12：PDF/Excel 的"假设"区一律用中文标签，不许泄露英文内部字段名
-_ASSUMP_LABELS = {
+_ASSUMP_LABELS: dict[str, str] = {
     "structure": "交易结构", "exitStrategy": "退出策略", "ask": "收购价/要价 $",
     "rent": "月租金 $", "rate": "年利率 %", "down": "首付 $", "vac": "空置率 %",
     "tax": "年房产税 $", "ins": "年保险 $", "loanBal": "承接贷款余额 $",
@@ -91,7 +93,7 @@ _ASSUMP_LABELS = {
     "annual_base_rent": "年租金总收入 $", "market_cap_rate_pct": "市场 cap %",
     "vacant_sf": "空置面积 SF",  # Phase 5 第三轮：商业 Excel 富输入顶层标量，不许泄露英文 key
 }
-_ASSUMP_VALUE_LABELS = {
+_ASSUMP_VALUE_LABELS: dict[str, dict[str, str]] = {
     "structure": {"standard": "普通购买", "new_loan": "贷款购买（新办贷款）",
                   "subject_to": "subject-to（承接现有贷款）"},
     # Phase 5 第三轮 A3/D10：英文内部值→中文（PDF/Excel 同源，不许泄露英文 key）
@@ -102,12 +104,12 @@ _ASSUMP_VALUE_LABELS = {
 
 
 # ---------------------------------------------------------------- 格式化
-def _esc(t) -> str:
+def _esc(t: Any) -> str:
     return (str(t).replace("&", "&amp;").replace("<", "&lt;")
             .replace(">", "&gt;"))
 
 
-def _bad(v) -> bool:
+def _bad(v: Any) -> bool:
     """None / NaN / inf → 渲染为 --（诚实标注，不编造 0）。"""
     try:
         v = float(v)
@@ -116,7 +118,7 @@ def _bad(v) -> bool:
     return math.isnan(v) or math.isinf(v)
 
 
-def _f(x, default=0.0) -> float:
+def _f(x: Any, default: float = 0.0) -> float:
     try:
         v = float(x)
     except (TypeError, ValueError):
@@ -126,46 +128,46 @@ def _f(x, default=0.0) -> float:
     return v
 
 
-def _money(v) -> str:
+def _money(v: Any) -> str:
     if _bad(v):
         return "—"
     v = float(v)
     return f"(${abs(v):,.0f})" if v < 0 else f"${v:,.0f}"
 
 
-def _pct(v, digits=2) -> str:
+def _pct(v: Any, digits: int = 2) -> str:
     if _bad(v):
         return "—"
     return f"{float(v) * 100:.{digits}f}%"
 
 
-def _num(v) -> str:
+def _num(v: Any) -> str:
     if _bad(v):
         return "—"
     return f"{float(v):,.0f}"
 
 
-def _money2(v) -> str:
+def _money2(v: Any) -> str:
     if _bad(v):
         return "—"
     return f"${float(v):,.2f}"
 
 
-def _comp_dup_key(c: dict) -> str:
+def _comp_dup_key(c: dict[str, Any]) -> str:
     """Phase 5 第七轮 R10（remote）：重复 comps 检测键（同地址＋同成交日＋同价）。"""
     addr = " ".join(str(c.get("address") or "").lower().split())
     return f"{addr}|{c.get('sale_date') or ''}|{c.get('price') or 0}"
 
 
-def _comp_dup_set(comps: list) -> set:
-    counts = {}
+def _comp_dup_set(comps: list[Any]) -> set[str]:
+    counts: dict[str, int] = {}
     for c in (comps or []):
         k = _comp_dup_key(c)
         counts[k] = counts.get(k, 0) + 1
     return {k for k, n in counts.items() if n > 1}
 
 
-def _p(text, size=9, color=INK, bold=False, align="left"):
+def _p(text: Any, size: float = 9, color: Any = INK, bold: bool = False, align: str = "left") -> Paragraph:
     align_i = {"left": 0, "center": 1, "right": 2}[align]
     return Paragraph(
         f"<font face='{FONT}' size='{size}' color='{color}'>"
@@ -176,7 +178,7 @@ def _p(text, size=9, color=INK, bold=False, align="left"):
     )
 
 
-def _grid_table(data, col_widths, hdr_bg=HDR_BG):
+def _grid_table(data: Any, col_widths: Any, hdr_bg: Any = HDR_BG) -> Table:
     t = Table(data, colWidths=col_widths, repeatRows=1)
     t.setStyle(TableStyle([
         ("GRID", (0, 0), (-1, -1), 0.5, GRID),
@@ -190,7 +192,7 @@ def _grid_table(data, col_widths, hdr_bg=HDR_BG):
     return t
 
 
-def _section_title(text, width):
+def _section_title(text: Any, width: Any) -> Table:
     t = Table([[_p(text, 11, TITLE_FG, bold=True)]], colWidths=[width])
     t.setStyle(TableStyle([
         ("BACKGROUND", (0, 0), (-1, -1), TITLE_BG),
@@ -201,8 +203,8 @@ def _section_title(text, width):
     return t
 
 
-def _footer_canvas(page_text):
-    def _draw(canvas, doc):
+def _footer_canvas(page_text: str) -> Callable[[Any, Any], None]:
+    def _draw(canvas: Any, doc: Any) -> None:
         canvas.saveState()
         canvas.setFont(FONT, 7)
         canvas.setFillColor(MUTED)
@@ -213,7 +215,7 @@ def _footer_canvas(page_text):
 
 
 # ============================================================ 经典版
-def build_classic_pdf(r: dict) -> bytes:
+def build_classic_pdf(r: dict[str, Any]) -> bytes:
     _register_fonts()
     prop = r.get("property", {})
     an = r.get("analysis", {})
@@ -230,7 +232,7 @@ def build_classic_pdf(r: dict) -> bytes:
                                   f"{prop.get('name', '')}",
                             author="DealDesk · vertciti")
     cw = W - 28 * mm
-    story = []
+    story: list[Any] = []
     now = _now_et()
 
     city_state = " ".join(x for x in [prop.get("city", ""),
@@ -259,7 +261,7 @@ def build_classic_pdf(r: dict) -> bytes:
     story.append(_section_title("ANALYSIS", cw))
     story.append(Spacer(1, 3 * mm))
 
-    def L(label, val):
+    def L(label: str, val: str) -> list[Any]:
         return [_p(label, 8.5, INK), _p(val, 8.5, INK, align="right")]
 
     left = [
@@ -317,7 +319,7 @@ def build_classic_pdf(r: dict) -> bytes:
     story.append(_section_title("HISTORICAL AND PRO-FORMA CASH FLOW", cw))
     story.append(Spacer(1, 3 * mm))
 
-    def crow(label, hv, pv, bold=False):
+    def crow(label: str, hv: Any, pv: Any, bold: bool = False) -> list[Any]:
         return [_p(label, 8.5, INK, bold), _p(_money(hv), 8.5, INK, bold, "right"),
                 _p(_money(pv), 8.5, INK, bold, "right")]
 
@@ -418,7 +420,7 @@ def build_classic_pdf(r: dict) -> bytes:
 
 
 # ============================================================ 增强版
-def build_enhanced_pdf(r: dict, deal: dict | None = None,
+def build_enhanced_pdf(r: dict[str, Any], deal: dict[str, Any] | None = None,
                        cover_tearsheet: bool = False) -> bytes:
     """商业核保增强版备忘录.
 
@@ -452,7 +454,7 @@ def build_enhanced_pdf(r: dict, deal: dict | None = None,
                                   f"{prop.get('name', '')}",
                             author="DealDesk · vertciti")
     cw = W - 28 * mm
-    story = []
+    story: list[Any] = []
     now = _now_et()
 
     # 一键 Tear Sheet 封面页：备忘录 PDF 第一页即一页纸
@@ -462,7 +464,7 @@ def build_enhanced_pdf(r: dict, deal: dict | None = None,
         story.extend(_ts.tearsheet_story(_ts_data, cw))
         story.append(PageBreak())
 
-    def dp(text, size=9, color=EN_FG, bold=False, align="left"):
+    def dp(text: Any, size: float = 9, color: Any = EN_FG, bold: bool = False, align: str = "left") -> Paragraph:
         align_i = {"left": 0, "center": 1, "right": 2}[align]
         return Paragraph(
             f"<font face='{FONT}' size='{size}' color='{color}'>"
@@ -618,7 +620,7 @@ def build_enhanced_pdf(r: dict, deal: dict | None = None,
     # KPI 横排（6 指标，每列上下结构；P0-8：未计算出的指标显示"—"，不许 $0 误导）
     # Phase 5 第二轮 item 7⑤：退出类指标（转售/净收益/ROI）无市场 cap 时无意义——
     # 直接显示"—"并注记，不许出现 ROI -333.33% 这类垃圾行
-    def _m0(x):
+    def _m0(x: Any) -> str:
         return "—" if _bad(x) or not x else _money(x)
     resale_ok = _f(an.get("projected_resale")) > 0
     kpis = [
@@ -656,7 +658,7 @@ def build_enhanced_pdf(r: dict, deal: dict | None = None,
     else:
         story.append(Spacer(1, 2 * mm))
 
-    def drow(label, hv, pv, bold=False):
+    def drow(label: str, hv: str, pv: str, bold: bool = False) -> list[Any]:
         return [dp(label, 8.5, EN_MUT, bold),
                 dp(hv, 8.5, EN_FG, bold, "right"),
                 dp(pv, 8.5, EN_FG, bold, "right")]
@@ -667,7 +669,7 @@ def build_enhanced_pdf(r: dict, deal: dict | None = None,
     cf = [[dp("项目", 8.5, EN_MUT, True), dp("历史", 8.5, EN_MUT, True, "right"),
            dp("预测", 8.5, EN_MUT, True, "right")]]
 
-    def _expense_money(v):
+    def _expense_money(v: Any) -> str:
         # Phase 5 第二轮 item 7③：费用 $0 必须标注"待接/未填"，不许零披露
         if _bad(v) or not _f(v):
             return "$0（待接/未填）"
@@ -703,7 +705,7 @@ def build_enhanced_pdf(r: dict, deal: dict | None = None,
     story.append(_section_title("新增风险指标", cw))
     story.append(Spacer(1, 2 * mm))
 
-    def _dscr(v) -> str:
+    def _dscr(v: Any) -> str:
         return "—" if _bad(v) else f"{float(v):.2f}×"
 
     # Phase 5 第二轮 item 6：三端统一用银行口径 NOI——PDF 的 DSCR（在手）必须与网页
@@ -724,7 +726,7 @@ def build_enhanced_pdf(r: dict, deal: dict | None = None,
     else:
         _dscr_inhand_row = ("DSCR（在手·银行口径）", "—（待 rent roll）")
     # Phase 5 第四轮 B2："*" 标记——用了默认假设算出的数字旁加"*"，注"按默认假设测算"
-    def _star(keys):
+    def _star(keys: Any) -> str:
         return "*" if _def_keys & set(keys) else ""
     # Phase 5 第四轮 B4：退出 Cap 率默认值加"默认"标记（来源见关键假设栏）
     _exit_cap_item = next((x for x in _eff_assumps if str(x.get("key")) == "exit_cap_rate"), None)
@@ -813,7 +815,7 @@ def build_enhanced_pdf(r: dict, deal: dict | None = None,
     story.append(dp(f"DealDesk 生成 · {now}（美东时间） · 数据来自商业·专业模式实时计算", 7.5, EN_MUT, align="center"))
 
     # 页面底色（DNA 纸白）
-    def _bg(canvas, doc):
+    def _bg(canvas: Any, doc: Any) -> None:
         canvas.saveState()
         # Tear Sheet 封面页（第 1 页）用白底：浅色一页纸版式在深底上不可读
         if cover_tearsheet and getattr(doc, "page", 0) == 1:
@@ -828,7 +830,7 @@ def build_enhanced_pdf(r: dict, deal: dict | None = None,
 
 
 # ---------------------------------------------------------------- 统一入口
-def build_uw_pdf(r: dict, variant: str = "classic", deal: dict | None = None,
+def build_uw_pdf(r: dict[str, Any], variant: str = "classic", deal: dict[str, Any] | None = None,
                  cover_tearsheet: bool = False) -> bytes:
     """r = compute_all() 结果；variant ∈ {classic, enhanced}。
 
