@@ -27,6 +27,16 @@ def env_clean(monkeypatch):
               "TOPHAP_TOKEN_ENDPOINT", "TOPHAP_CLIENT_ID"):
         monkeypatch.delenv(k, raising=False)
     monkeypatch.setenv("TOPHAP_MCP_URL", "https://mcp.tophap.local/api/mcp")
+    # 进程级 _ACCESS_STATE 隔离（台账第 97 项）：计费链用例（_enable+enrich）
+    # 会把真 dict 写成 ok/limit_reached，若不逐测恢复，同会话后跑的状态类
+    # 用例（如 test_golden_v1 的 /api/tophap/status）会读到泄漏值。
+    # 快照捕获 dict 对象本体：_fresh_access_state 以 monkeypatch 替换属性时，
+    # 本 fixture 的恢复仍写回原对象，monkeypatch 撤销后即原值。
+    state_obj = tophap._ACCESS_STATE
+    snapshot = dict(state_obj)
+    yield
+    state_obj.clear()
+    state_obj.update(snapshot)
 
 
 # ---------- fixtures ----------
@@ -672,6 +682,23 @@ def test_status_disabled_not_operational(monkeypatch):
     st = tophap.status()
     assert st["operational"] is False and st["access_state"] == "unknown"
 
+
+
+def test_access_state_guard_billed_call_sets_ok(monkeypatch):
+    """守卫对一（台账第 97 项）：不走 _fresh 的计费链用例确实会把状态写成 ok。
+
+    本对用例按文件顺序执行：对一制造写入，对二断言下一测开始时已被隔离恢复。
+    """
+    calls = []
+    _enable(monkeypatch, calls)
+    out = tophap.enrich_address("123 Main St, Tampa, FL 33602", [])
+    assert out["ok"] is True
+    assert tophap.access_state()["state"] == "ok"
+
+
+def test_access_state_guard_next_test_starts_unknown():
+    """守卫对二：第 97 项——上一测的计费写入不得泄漏进本测（autouse 恢复）。"""
+    assert tophap.access_state()["state"] == "unknown"
 
 
 def test_status_endpoint_exposes_operational(monkeypatch):
