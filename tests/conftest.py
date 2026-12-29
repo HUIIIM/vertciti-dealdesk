@@ -46,3 +46,19 @@ def _reset_auth_throttle():
     from app.core.hardening import AUTH_THROTTLE
     AUTH_THROTTLE.reset()
     yield
+
+
+@pytest.fixture(autouse=True)
+def _isolate_process_globals():
+    # 进程级可变全局隔离（台账第 98 项普查收口，与第 97 项 _ACCESS_STATE 同族）：
+    # _robots_cache 此前靠 5 个模块各自在 install helper 里手工 clear，漏清的
+    # 模块会按 host 继承前测规则（24h TTL）；RECENT_ERRORS 此前无系统复位、
+    # 靠相对计数/[0] 断言凑合。统一在 conftest 前后双清，模块内手工 clear
+    # 保留无害。普查全表见 tests/test_global_state_isolation.py 文件头。
+    from app.core import observability
+    from app.services import research_pipeline as rp
+    rp._robots_cache.clear()
+    observability.RECENT_ERRORS.clear()
+    yield
+    rp._robots_cache.clear()
+    observability.RECENT_ERRORS.clear()
