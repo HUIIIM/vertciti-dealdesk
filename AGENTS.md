@@ -34,7 +34,7 @@ rm -f dealdesk.db && .venv/bin/pytest tests/ -q
   - `mypy app`（v2 模块 strict 必须 0 错；v1 只报告）
   - 金标准 `tests/test_golden_v1.py` 偏离即失败：**改 v1 报告字节（哪怕折一行 CSS）也会挂**，
     这是有意的（docs/adr/0001-golden-master.md）。
-  - Postgres：`PG_ADMIN_URL=postgresql://… pytest -p tests.pg_plugin tests/test_persistence.py tests/test_v2_*.py`
+  - Postgres：`PG_ADMIN_URL=postgresql://… pytest -p tests.pg_plugin tests/test_persistence.py tests/test_v2_*.py tests/test_engine_cache_eviction_pg.py`（与 CI quality.yml 的 postgres job 文件面一致；第 100 项 PG 池化引擎淘汰实测在此常设面内，勿只手动跑）
   - 前端（`cd frontend`）：`npx -y npm@11.21.0 ci` → `npm run typecheck && npm run lint && npm run test:cov && npm run build`
     → `git diff --exit-code -- ../static/app`；E2E：`CHROMIUM_PATH=… npm run e2e`。
     改了后端 v2 接口必须 `npm run gen:api` 并提交 `openapi.json` 与 `src/api/schema.d.ts`。

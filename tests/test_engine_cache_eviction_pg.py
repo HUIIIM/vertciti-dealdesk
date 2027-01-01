@@ -5,9 +5,10 @@ QueuePool（pool_size=5＋max_overflow=5），dispose 对已借出连接的回�
 此前仅据 SQLAlchemy 文档口径（归还时关闭）、无实测。本文件在 PG 环境
 可用时实测验收口径：淘汰后在途会话完成提交、新会话走重建引擎。
 
-跑法（AGENTS.md 的 pg_plugin 同口径，PG_ADMIN_URL 指向管理库）：
+跑法（AGENTS.md 的 pg_plugin 同口径，PG_ADMIN_URL 指向管理库；本文件已列入
+AGENTS.md 的 PG 跑法清单与 CI quality.yml 的 postgres job 常设面，台账第 101 项）：
     PG_ADMIN_URL=postgresql://dd@127.0.0.1:55432/postgres \
-        pytest tests/test_engine_cache_eviction_pg.py
+        pytest -p tests.pg_plugin tests/test_engine_cache_eviction_pg.py
 未设 PG_ADMIN_URL 或管理连接失败时整文件 skip（不冒充实测）。
 """
 from __future__ import annotations
